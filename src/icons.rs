@@ -1,10 +1,11 @@
-//! SVG icon infrastructure: Lucide icons at stroke-width 2.75
-//! (`midgard::theme::Sizes::icon_stroke`), embedded at compile time and
-//! tinted at *view* time from theme colors.
+//! SVG icon infrastructure: Lucide icons at stroke-width 2.75, embedded at
+//! compile time and tinted at *view* time from theme colors.
 //!
-//! The style guide (§4 Geometry) requires every icon in the shell to be a
-//! [Lucide](https://lucide.dev) icon at stroke-width 2.75, at every size —
-//! never a size- or state-dependent stroke. Rather than trust every future
+//! The style guide requires every icon in the shell to be a
+//! [Lucide](https://lucide.dev) icon drawn at the theme's
+//! `geometry.stroke.icon`, which differs per theme. These local assets do
+//! not follow it: each has Classic's 2.75, at every size, and never a size-
+//! or state-dependent stroke. Rather than trust every future
 //! call site to remember that, the stroke width is baked into each `.svg`
 //! asset once, at authoring time (see `assets/icons/*.svg`), and the test
 //! module below asserts it stayed that way. It is the *one* sanctioned
@@ -124,14 +125,15 @@ pub enum Icon {
     /// role) rather than a colored one.
     Bell,
     BellOff,
-    /// The default Saola mark: two splaying strokes ("horns"), style guide §8.
+    /// The "horns" mark: two splaying strokes. Chosen by
+    /// `mark = "builtin:horns"`.
     MarkHorns,
     /// The alternative mark: a broken ring with a dot at the break, style
     /// guide §8. Chosen by `mark = "builtin:notch"` in `panel.toml`: the config
     /// stage delivered on Stage 8's promise, so `crate::config` parses that
     /// string into `MarkSource::BuiltinNotch` and `mark.rs` renders this
-    /// variant for it — `MarkHorns` above stays the default when the setting
-    /// is absent.
+    /// variant for it. The default mark is not here: it is libmidgard's
+    /// `MarkMannaz`.
     MarkNotch,
 }
 
@@ -309,13 +311,13 @@ mod tests {
 
     /// Binding constraint (CLAUDE.md, PLAN.md Stage 8): every embedded
     /// *stroke-based* asset must have `stroke-width="2.75"` baked in at
-    /// authoring time — it has to match `midgard_theme::Sizes::icon_stroke`
-    /// (2.75) at every size the icon is ever drawn at, and nothing at the
-    /// call site enforces that, so this test is what actually guards the
-    /// invariant. The [`SOLID`] assets have no stroke at all and are
+    /// authoring time. That is Classic's `geometry.stroke.icon`; the value
+    /// differs per theme, and these local assets do not follow it. Nothing
+    /// at the call site enforces the width, so this test is what actually
+    /// guards the invariant. The [`SOLID`] assets have no stroke at all and are
     /// deliberately not walked here — see `STROKE_ONLY`'s doc comment.
     #[test]
-    fn every_asset_bakes_in_the_theme_stroke_width() {
+    fn every_asset_bakes_in_classics_stroke_width() {
         for icon in STROKE_ONLY {
             let source = std::str::from_utf8(icon.bytes())
                 .unwrap_or_else(|_| panic!("{icon:?}'s asset is not valid UTF-8"));

@@ -1,4 +1,5 @@
-//! The Saola mark: the horns glyph (style guide §8), rendered bare — no pill
+//! The Saola mark: the woven Mannaz rune by default (style guide §9, "The
+//! mark"), rendered bare — no pill
 //! behind it, ivory at rest — as the first occupant of the bar's left
 //! region (previously an empty `Space::new()` placeholder in `main.rs`).
 //!
@@ -69,10 +70,13 @@
 //!
 //! # Stage 14: the mark becomes configurable
 //!
-//! `mark = "builtin:horns" | "builtin:notch" | "file:…" | "none"` in
+//! `mark = "builtin:mannaz" | "builtin:mannaz-plain" | "builtin:horns" |
+//! "builtin:notch" | "file:…" | "none"` in
 //! `panel.toml` (see `crate::config::MarkSource`) picks which glyph this
 //! module draws — the state struct went from a zero-field unit struct to
-//! one field (`source`) to hold that choice. `BuiltinHorns`/`BuiltinNotch`
+//! one field (`source`) to hold that choice. The two Mannaz marks are
+//! libmidgard's own (`midgard::icon`), drawn at the theme's
+//! `geometry.stroke.icon`. `BuiltinHorns`/`BuiltinNotch`
 //! still route through `crate::icons`' embedded-asset machinery exactly as
 //! before; `File` is the first thing in this crate to build an
 //! `iced::widget::svg::Handle` from a *runtime* path
@@ -129,7 +133,7 @@ pub struct Mark {
 
 impl Default for Mark {
     /// The pre-Stage-14 hardcoded behavior, with today's default launcher
-    /// (`fuzzel`) layered on top: the built-in horns mark, clickable.
+    /// (`fuzzel`) layered on top: the built-in Mannaz mark, clickable.
     fn default() -> Self {
         Self::new(MarkSource::default(), Some(DEFAULT_LAUNCHER.to_string()))
     }
@@ -195,6 +199,12 @@ impl Mark {
         let color = theme.ground(Chrome::Shell).text.primary.into_iced();
         let size = theme.sizes.icon_bar;
         let glyph: Element<'_, Message> = match &self.source {
+            MarkSource::BuiltinMannaz => {
+                midgard::icon(theme, midgard::Icon::MarkMannaz, size, color).into()
+            }
+            MarkSource::BuiltinMannazPlain => {
+                midgard::icon(theme, midgard::Icon::MarkMannazPlain, size, color).into()
+            }
             MarkSource::BuiltinHorns => icons::icon(Icon::MarkHorns, size, color).into(),
             MarkSource::BuiltinNotch => icons::icon(Icon::MarkNotch, size, color).into(),
             MarkSource::File(path) => svg(svg::Handle::from_path(path))

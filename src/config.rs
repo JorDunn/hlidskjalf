@@ -232,22 +232,27 @@ impl ModuleName {
     }
 }
 
-/// Where the bar's mark glyph (style guide §8) comes from, chosen by the
+/// Where the bar's mark glyph (style guide §9, "The mark") comes from, chosen by the
 /// top-level `mark = "…"` key. Consumed by `modules::mark::Mark`, which
 /// stores one of these and switches on it in `view` — see that module for
-/// how each variant actually reaches the screen (the two `Builtin*`
-/// variants route through `crate::icons`' embedded-asset machinery from
-/// Stage 8; [`File`] loads an SVG from disk at boot via
+/// how each variant actually reaches the screen (the two Mannaz
+/// variants draw libmidgard's marks, `Horns` and `Notch` route through
+/// `crate::icons`' embedded-asset machinery from Stage 8; [`File`] loads an SVG from disk at boot via
 /// `iced::widget::svg::Handle::from_path`, **not** `icons::icon` — the
 /// embedded-asset helper only knows about `include_bytes!`-compiled-in
 /// icons, and a user-supplied path is the opposite of that by definition).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum MarkSource {
-    /// `mark = "builtin:horns"` — the default Saola mark. Also the fallback
-    /// for an absent `mark` key, matching today's hardcoded behavior.
+    /// `mark = "builtin:mannaz"` — the woven Mannaz rune, the default. Also
+    /// the fallback for an absent or unrecognized `mark`.
     #[default]
+    BuiltinMannaz,
+    /// `mark = "builtin:mannaz-plain"` — Mannaz without the gap, for where
+    /// the woven one's gap would close up.
+    BuiltinMannazPlain,
+    /// `mark = "builtin:horns"` — two splaying strokes.
     BuiltinHorns,
-    /// `mark = "builtin:notch"` — the alternative mark from style guide §8.
+    /// `mark = "builtin:notch"` — a broken ring with a dot at the break.
     BuiltinNotch,
     /// `mark = "file:~/.icons/arch.svg"` — an arbitrary user SVG. `~` is
     /// expanded against `$HOME` at parse time (see [`expand_tilde`]); the
@@ -264,6 +269,8 @@ pub enum MarkSource {
 impl MarkSource {
     fn parse(value: &str) -> Option<Self> {
         match value {
+            "builtin:mannaz" => Some(Self::BuiltinMannaz),
+            "builtin:mannaz-plain" => Some(Self::BuiltinMannazPlain),
             "builtin:horns" => Some(Self::BuiltinHorns),
             "builtin:notch" => Some(Self::BuiltinNotch),
             "none" => Some(Self::None),
@@ -497,7 +504,7 @@ impl Default for PanelConfig {
     /// right of them, both left of the tray — and `notifications`, added
     /// 2026-09-05, closes the list as the fourth such group at the very
     /// trailing end). Top edge, ledger style, the
-    /// built-in horns mark
+    /// built-in Mannaz mark
     /// clicking through to `fuzzel` ([`DEFAULT_LAUNCHER`]). This is
     /// also what an absent `panel.toml` produces, and what a garbage one falls
     /// back to in full.
@@ -520,7 +527,7 @@ impl Default for PanelConfig {
                 ModuleName::Tray,
                 ModuleName::Notifications,
             ],
-            mark: MarkSource::BuiltinHorns,
+            mark: MarkSource::BuiltinMannaz,
             launcher: Some(DEFAULT_LAUNCHER.to_string()),
             claude_icon: ClaudeIcon::Anthropic,
             window_title: WindowTitleConfig::default(),
@@ -1479,7 +1486,29 @@ mod tests {
         assert_eq!(ModuleName::parse("not-a-real-module"), None);
     }
 
-    /// `mark`'s four wire forms.
+    #[test]
+    fn mannaz_marks_parse() {
+        for (value, mark) in [
+            ("builtin:mannaz", MarkSource::BuiltinMannaz),
+            ("builtin:mannaz-plain", MarkSource::BuiltinMannazPlain),
+        ] {
+            let config = PanelConfig::parse(&format!("mark = \"{value}\"")).unwrap();
+            assert_eq!(config.mark, mark, "{value}");
+        }
+    }
+
+    /// An absent `mark` and an unrecognized one both draw the default.
+    #[test]
+    fn absent_or_unknown_mark_falls_back_to_woven_mannaz() {
+        for toml in ["", "mark = \"builtin:bogus\""] {
+            let config = PanelConfig::parse(toml).unwrap();
+            assert_eq!(config.mark, MarkSource::BuiltinMannaz, "{toml:?}");
+        }
+        assert_eq!(PanelConfig::default().mark, MarkSource::BuiltinMannaz);
+        assert_eq!(MarkSource::default(), MarkSource::BuiltinMannaz);
+    }
+
+    /// The wire forms that predate the Mannaz marks.
     #[test]
     fn mark_source_parses_all_four_forms() {
         assert_eq!(
