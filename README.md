@@ -106,7 +106,8 @@ typo:
 
 Top-level keys: `style` (`"ledger"` / `"islands"`), `edge` (`"top"` / `"bottom"`),
 `margin`, `height`, the `left` / `center` / `right` module-list arrays, `mark`
-(`"builtin:horns"` / `"builtin:notch"` / `"file:<path>"` / `"none"`), `launcher`,
+(`"builtin:mannaz"` (default) / `"builtin:mannaz-plain"` / `"builtin:horns"` /
+`"builtin:notch"` / `"file:<path>"` / `"none"`), `launcher`,
 `claude-icon`, a `[window-title]` table (`max-chars`, `overflow`), and a `[colors]`
 table overriding `ink` / `paper` / `accent` as hex strings:
 
@@ -120,7 +121,7 @@ left   = ["mark", "window-title"]
 center = ["clock", "niri-columns"]
 right  = ["mpris", "volume", "network", "bluetooth", "battery", "claude", "antigravity", "tray", "notifications"]
 
-mark = "builtin:horns"
+mark = "builtin:mannaz"
 launcher = "fuzzel"
 claude-icon = "anthropic"
 

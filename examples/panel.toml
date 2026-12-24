@@ -100,11 +100,13 @@ right  = ["mpris", "volume", "network", "bluetooth", "battery", "claude", "antig
 # Where the bar's mark glyph (the small logo in the left region, next
 # to whatever "mark" resolves to in the module arrays above) comes
 # from:
-#   "builtin:horns"          - the default Saola mark (shown here)
-#   "builtin:notch"          - the alternative built-in mark
+#   "builtin:mannaz"         - the woven Mannaz rune, the default (shown here)
+#   "builtin:mannaz-plain"   - the same rune without the gap
+#   "builtin:horns"          - two strokes rising and splaying
+#   "builtin:notch"          - a broken ring with a dot at the break
 #   "file:~/.icons/arch.svg" - your own SVG; `~` expands to $HOME
 #   "none"                   - no mark glyph at all
-mark = "builtin:horns"
+mark = "builtin:mannaz"
 
 # Which command clicking the mark glyph runs. A plain command line,
 # split on whitespace — the first word is the program, the rest are
