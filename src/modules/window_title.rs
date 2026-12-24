@@ -4,7 +4,7 @@
 //! right of the mark — bare text on the ledger bar, an island of its own
 //! beside the mark's in islands style — and it is **context, not a state**.
 //! So it is drawn in
-//! the quiet `on_ink.secondary` role at the bar type size, never in a pill,
+//! the quiet `text.secondary` role at the bar type size, never in a pill,
 //! never in terracotta, and with no icon of its own. No focused window, or a
 //! window whose title is empty, renders nothing: the same absent-service
 //! treatment every other module gives a service that isn't there.
@@ -29,7 +29,7 @@
 //! reason about under a proportional face. The default overflow mode
 //! [`truncate`](crate::config::TitleOverflow::Truncate)s with a single `…`;
 //! the second mode, `marquee`, is the style guide's opt-in ping-pong sweep
-//! (§5): dwell 2 s at the head, sweep left at 24 px/s until the tail is
+//! (§6): dwell 2 s at the head, sweep left at 24 px/s until the tail is
 //! fully visible, dwell 2 s, sweep back, repeat. Translation only — no fade,
 //! no scale, no colour change, and the text never wraps.
 //!
@@ -59,20 +59,18 @@
 //!
 //! # Where the timing numbers come from
 //!
-//! `saola-tokens` v0.8.0 (bundled from `saola-theme` v0.14.0) added
-//! `motion.marquee_dwell`, `motion.marquee_speed`, and `motion.frame`, so the
-//! two §5 numbers and the tick cadence are theme tokens now, not local
-//! constants — the module doc used to note that the theme had nothing to
-//! offer here; it does now. The wrinkle is that [`WindowTitle::subscription`]
-//! and the widget's draw path (see [`Marquee`]) have no `&Theme` to read
+//! libmidgard owns all three. The tick cadence is `BEHAVIOUR.frame`, a fixed
+//! constant. The dwell and the speed come from `theme.motion.marquee`, which
+//! depends on the theme: `Marquee::Scroll { speed, dwell }` normally, and
+//! `Marquee::Truncate` under reduced motion, when a title is cut instead of
+//! swept whatever `overflow` says.
+//!
+//! The wrinkle is that [`WindowTitle::subscription`] has no `&Theme` to read
 //! from — the same problem `modules::claude`'s `breath_elapsed` doc comment
-//! names for the breath. The fix here is the same shape: [`WindowTitle`]
-//! caches the three values, converted to the units the animation math wants
-//! (`Duration` for the two durations, `f32` px/s for the rate), when the
-//! module is constructed ([`WindowTitle::new`]) or the theme is rebuilt on a
-//! config reload ([`WindowTitle::set_config`]) — both of which *do* have a
-//! `&Theme` in hand — and every other method reads the cached fields rather
-//! than reaching for the theme itself.
+//! names for the breath. So [`WindowTitle`] keeps its own copy of that one
+//! value ([`Sweep`]), taken when the module is constructed
+//! ([`WindowTitle::new`]) and again whenever the live theme changes
+//! ([`WindowTitle::set_theme`]).
 
 use std::time::Duration;
 
@@ -88,8 +86,9 @@ use iced::time::Instant;
 use iced::widget::text::Wrapping;
 use iced::widget::{text, Space};
 use iced::{Color, Element, Length, Pixels, Point, Rectangle, Size, Subscription};
-use saola_theme::convert::ColorExt;
-use saola_theme::Theme;
+use midgard::convert::ColorExt;
+use midgard::theme::{Marquee as MarqueeMotion, BEHAVIOUR};
+use midgard::{Chrome, Theme};
 
 use crate::config::{TitleOverflow, WindowTitleConfig};
 
@@ -97,6 +96,10 @@ use crate::config::{TitleOverflow, WindowTitleConfig};
 /// A literal `...` would eat three of the user's `max-chars` budget and read
 /// as punctuation rather than as elision.
 const ELLIPSIS: char = '…';
+
+/// The marquee's redraw cadence: libmidgard's fixed frame time for every
+/// animated shell surface.
+const FRAME: Duration = Duration::from_millis(BEHAVIOUR.frame as u64);
 
 /// This module's own message type (the per-module refactor — see
 /// `modules::clock::Message` for the full teaching note). `main.rs` nests it
@@ -122,25 +125,23 @@ pub enum Message {
 }
 
 /// Module state: the focused window's title as the bridge last reported it,
-/// plus the `panel.toml` knobs that decide how it is capped.
+/// plus the `config.toml` knobs that decide how it is capped.
 ///
 /// `Default` is the boot state (`None` — nothing focused yet, so nothing
 /// drawn), which is also where a session that isn't running under niri stays
 /// forever.
 ///
 /// `Eq` is dropped from the derive here (every other field still supports
-/// it) because `marquee_speed` is an `f32` — floats aren't `Eq`, only
+/// it) because [`Sweep::speed`] is an `f32` — floats aren't `Eq`, only
 /// `PartialEq`, and nothing in this crate ever needed to hash or
 /// exhaustively-compare a whole `WindowTitle`.
 // `Default` exists only so `new` can spell `..Self::default()`: a bare
-// `WindowTitle::default()` leaves the cached motion values below at zero,
-// and a zero `frame_tick` handed to `iced::time::every` would spin the
-// runtime. Always construct through [`WindowTitle::new`], which fills them
-// from the theme.
+// `WindowTitle::default()` has no `sweep`, so it would never scroll. Always
+// construct through [`WindowTitle::new`], which takes it from the theme.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WindowTitle {
     title: Option<String>,
-    /// The `panel.toml` `[window-title]` block's knobs: resolved at boot
+    /// The `config.toml` `[panel.window-title]` block's knobs: resolved at boot
     /// ([`Self::new`]) and swapped in place on a live config reload
     /// ([`Self::set_config`]), same as every other config-fed module
     /// (`mark`, `claude`).
@@ -161,32 +162,48 @@ pub struct WindowTitle {
     /// the travel distance it is measured against only exists once the
     /// renderer has measured the text (see [`Marquee`]).
     sweep_elapsed: Duration,
-    /// `motion.marquee_dwell`, converted from the token's milliseconds to a
-    /// `Duration` once, at the point where a `&Theme` is in hand — see the
-    /// module doc comment's "Where the timing numbers come from". Read by
-    /// [`Self::view`] (by way of [`Marquee`]) instead of the theme itself.
-    marquee_dwell: Duration,
-    /// `motion.marquee_speed`, in logical pixels per second — already the
-    /// unit [`offset_at`] wants, so no conversion beyond the copy.
-    marquee_speed: f32,
-    /// `motion.frame`, converted to a `Duration` for [`iced::time::every`].
-    /// This is the value [`Self::subscription`] exists to read: it is the
-    /// one method here with no `&Theme` argument anywhere in its call chain.
-    frame_tick: Duration,
+    /// The theme's marquee timing, or `None` when the theme says to truncate
+    /// instead (reduced motion) — see the module doc comment's "Where the
+    /// timing numbers come from".
+    sweep: Option<Sweep>,
+}
+
+/// `theme.motion.marquee`'s scroll timing, in the units the animation math
+/// wants.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Sweep {
+    /// The pause at each end.
+    dwell: Duration,
+    /// Logical pixels per second.
+    speed: f32,
+}
+
+impl Sweep {
+    /// The one place in this file that reads `theme.motion`. `None` under
+    /// reduced motion, where the theme resolves the marquee to a plain cut.
+    fn of(theme: &Theme) -> Option<Self> {
+        match theme.motion.marquee {
+            MarqueeMotion::Scroll { speed, dwell } => Some(Self {
+                dwell: Duration::from_millis(u64::from(dwell)),
+                speed,
+            }),
+            MarqueeMotion::Truncate => None,
+        }
+    }
 }
 
 impl WindowTitle {
     /// Boot state for the configured knobs. Called from `Panel::new` with
     /// `config.window_title` and the theme built at boot, the same
     /// "config picks, module renders" split `Mark::new`/`ClaudeCode::new`
-    /// already use — `theme` is only read here for the three motion values
-    /// above ([`Self::cache_motion`]).
+    /// already use — `theme` is only read here for the marquee's timing
+    /// ([`Sweep::of`]).
     pub fn new(config: WindowTitleConfig, theme: &Theme) -> Self {
         Self {
             config,
+            sweep: Sweep::of(theme),
             ..Self::default()
         }
-        .with_motion(theme)
     }
 
     /// Swap in freshly reloaded knobs, keeping the title that's on screen —
@@ -200,36 +217,31 @@ impl WindowTitle {
     /// the new geometry would show the title from some arbitrary middle
     /// position. The `!=` guard keeps the no-op reload (some *other* knob
     /// changed) from resetting a sweep for no reason.
-    ///
-    /// `theme` is the freshly rebuilt one `main.rs`'s reload arm just built
-    /// via `config::build_theme` — re-caching the motion values from it on
-    /// every reload costs nothing (`[colors]` overrides never touch
-    /// `motion`, so the three values never actually change), and it means
-    /// this module never has to assume that stays true.
-    pub fn set_config(&mut self, config: WindowTitleConfig, theme: &Theme) {
+    pub fn set_config(&mut self, config: WindowTitleConfig) {
         if config != self.config {
             self.config = config;
-            self.sweep_epoch = None;
-            self.sweep_elapsed = Duration::ZERO;
+            self.restart_sweep();
         }
-        self.cache_motion(theme);
     }
 
-    /// Resolves the three motion tokens from `theme` into this module's own
-    /// units and stores them — the one place that reads `theme.motion` in
-    /// this file, called from both [`Self::new`] and [`Self::set_config`].
-    fn cache_motion(&mut self, theme: &Theme) {
-        self.marquee_dwell = Duration::from_millis(u64::from(theme.motion.marquee_dwell));
-        self.marquee_speed = theme.motion.marquee_speed;
-        self.frame_tick = Duration::from_millis(u64::from(theme.motion.frame));
+    /// Take the marquee timing of a new live theme — `main.rs` calls this
+    /// whenever `midgard::live` reports a change, because this module keeps
+    /// its own copy of the one theme value it needs outside [`Self::view`].
+    ///
+    /// Most theme changes (another palette, light to dark) leave the timing
+    /// alone, and then a sweep in progress carries on undisturbed.
+    pub fn set_theme(&mut self, theme: &Theme) {
+        let sweep = Sweep::of(theme);
+        if sweep != self.sweep {
+            self.sweep = sweep;
+            self.restart_sweep();
+        }
     }
 
-    /// Builder-style wrapper around [`Self::cache_motion`] for [`Self::new`],
-    /// which constructs its value with struct-update syntax before there is
-    /// a `&mut self` to call a setter on.
-    fn with_motion(mut self, theme: &Theme) -> Self {
-        self.cache_motion(theme);
-        self
+    /// Put the marquee back at its head dwell.
+    fn restart_sweep(&mut self) {
+        self.sweep_epoch = None;
+        self.sweep_elapsed = Duration::ZERO;
     }
 
     /// Folds one message into the state. `main.rs` unwraps only the outer
@@ -248,8 +260,7 @@ impl WindowTitle {
             Message::Updated(title) => {
                 if title != self.title {
                     self.title = title;
-                    self.sweep_epoch = None;
-                    self.sweep_elapsed = Duration::ZERO;
+                    self.restart_sweep();
                 }
             }
             // `get_or_insert` makes the *first* tick of a run establish its
@@ -282,7 +293,8 @@ impl WindowTitle {
             .is_some_and(|title| title.chars().count() > self.config.max_chars)
     }
 
-    /// The marquee gate: opted in *and* actually overflowing. This is the
+    /// The marquee gate: opted in, actually overflowing, *and* allowed by the
+    /// theme — `Some` with the timing to sweep at, or `None`. This is the
     /// single predicate [`Self::subscription`] consults and the single
     /// predicate [`Self::view`] branches on, so the timer can never run
     /// without motion on screen, nor motion appear without a timer.
@@ -292,16 +304,17 @@ impl WindowTitle {
     /// `max_chars` × the title's own average advance ([`window_width`]), so
     /// "wider than the window in pixels" and "longer than the budget in
     /// characters" are the *same* condition by construction.
-    fn is_marqueeing(&self) -> bool {
-        matches!(self.config.overflow, TitleOverflow::Marquee) && self.overflows()
+    fn marquee(&self) -> Option<Sweep> {
+        let wanted = matches!(self.config.overflow, TitleOverflow::Marquee) && self.overflows();
+        self.sweep.filter(|_| wanted)
     }
 
     /// Renders the capped title as bare quiet text, or nothing at all when
     /// no window is focused (`Space::new()` with no size is a zero-area
     /// widget — the row simply closes up around it).
     ///
-    /// Every value is a token: `typography.size.bar` for the size,
-    /// `on_ink.secondary` for the color. `secondary` rather than `primary` is
+    /// Every value is a token: `typography.roles.bar.size` for the size,
+    /// `text.secondary` for the color. `secondary` rather than `primary` is
     /// the whole design point — this is ambient context sitting beside the
     /// mark, and it must not compete with the status readouts on the other
     /// side of the bar (§7). It is never terracotta: terracotta means *live*,
@@ -324,24 +337,24 @@ impl WindowTitle {
             return Space::new().into();
         };
 
-        let size = theme.typography.size.bar;
-        let color = theme.on_ink.secondary.into_iced();
+        let size = theme.typography.roles.bar.size;
+        let color = theme.ground(Chrome::Shell).text.secondary.into_iced();
 
         // The one branch: an overflowing title in `marquee` mode sweeps
-        // (style guide §5), and *everything else* — every truncate-mode
+        // (style guide §6), and *everything else* — every truncate-mode
         // title, and a marquee-mode title that fits — renders through the
         // stock `text` widget exactly as it always has. `truncate` is a no-op
         // on a title within its budget, so the fits case needs no second
         // path of its own.
-        if self.is_marqueeing() {
+        if let Some(sweep) = self.marquee() {
             return Element::new(Marquee {
                 content: title,
                 max_chars: self.config.max_chars,
                 size,
                 color,
                 elapsed: self.sweep_elapsed,
-                dwell: self.marquee_dwell,
-                speed: self.marquee_speed,
+                dwell: sweep.dwell,
+                speed: sweep.speed,
             });
         }
 
@@ -362,8 +375,7 @@ impl WindowTitle {
     /// **Teaching note (the panel's second sanctioned loop).** CLAUDE.md's
     /// rule is that every module maps to a signal, never a poll, with the
     /// Claude Code breath as the one sanctioned exception. The style guide
-    /// (§5) sanctions this one as the second — "the shell's second sanctioned
-    /// loop after the session status breath" — and it is held to exactly the
+    /// (§6) lists this one too, as an opt-in — and it is held to exactly the
     /// same boundary as the first (see `modules::claude::ClaudeCode::
     /// subscription` for the full argument):
     ///
@@ -371,17 +383,16 @@ impl WindowTitle {
     ///   title still arrives only over the niri bridge. The timer advances a
     ///   translation that is, by definition, a function of time.
     /// - It is **gated twice over.** The mode has to be opted into in
-    ///   `panel.toml` (a stock desktop never reaches this branch at all), and
+    ///   `config.toml` (a stock desktop never reaches this branch at all), and
     ///   even then the title on screen has to actually overflow. A title that
     ///   fits, a window that loses focus, a focused window with a blank title
-    ///   — each closes [`Self::is_marqueeing`] and this drops straight back
+    ///   — each closes [`Self::marquee`] and this drops straight back
     ///   to `Subscription::none()` on the very next recomputation.
     ///
     /// Teaching note (subscription identity): iced recomputes
     /// `Panel::subscription` after every message and diffs the result.
-    /// `iced::time::every` keys on its `Duration` — [`Self::frame_tick`],
-    /// cached from `motion.frame` and effectively constant for the process's
-    /// whole lifetime (see [`Self::cache_motion`]) — so an unrelated message
+    /// `iced::time::every` keys on its `Duration` — the constant [`FRAME`] —
+    /// so an unrelated message
     /// never restarts the timer mid-sweep; it is created when the gate opens
     /// and torn down when it closes, which is exactly the lifecycle wanted.
     /// The `Instant` the ticks carry is the runtime's, so a torn-down-and-
@@ -393,11 +404,11 @@ impl WindowTitle {
     /// because it decouples the animation's rate from the compositor's — a
     /// 30 Hz sweep should cost 30 wakes a second on a 144 Hz screen too.
     pub fn subscription(&self) -> Subscription<Message> {
-        if !self.is_marqueeing() {
+        if self.marquee().is_none() {
             return Subscription::none();
         }
 
-        iced::time::every(self.frame_tick).map(Message::Tick)
+        iced::time::every(FRAME).map(Message::Tick)
     }
 }
 
@@ -430,7 +441,7 @@ fn truncate(title: &str, max_chars: usize) -> String {
     // A budget of one leaves room for the ellipsis alone; zero (which the
     // config parser rejects, but which a future caller could still pass)
     // leaves room for nothing. Both are defensive, not reachable from
-    // `panel.toml`.
+    // `config.toml`.
     if max_chars == 0 {
         return String::new();
     }
@@ -450,7 +461,7 @@ fn truncate(title: &str, max_chars: usize) -> String {
 }
 
 /// Where the ping-pong is, as of `elapsed` into the run — the whole state
-/// machine of style guide §5, and a pure function of two numbers.
+/// machine of style guide §6, and a pure function of two numbers.
 ///
 /// `overflow_px` is how far the text has to travel: the measured width of the
 /// full title minus the width of the window it is being shown through. Zero
@@ -460,20 +471,20 @@ fn truncate(title: &str, max_chars: usize) -> String {
 /// rather than needing a special case at the call site.
 ///
 /// The cycle is `dwell + sweep + dwell + sweep`, where `sweep = overflow_px /
-/// speed` — `speed` is `motion.marquee_speed` (style guide §5's `24px/s`
+/// speed` — `speed` is [`Sweep::speed`] (style guide §6's `24px/s`
 /// default), a *rate*, not a duration, so a longer title takes proportionally
-/// longer to cross. `dwell` is `motion.marquee_dwell`, converted to a
-/// `Duration` by the caller ([`WindowTitle::cache_motion`]) since both ends
+/// longer to cross. `dwell` is [`Sweep::dwell`], converted to a
+/// `Duration` by the caller ([`Sweep::of`]) since both ends
 /// of the ping-pong rest for the same length of time.
 ///
 /// Teaching note (why `f64` inside): the modulo below is what keeps a title
 /// that has been sweeping for an hour in the same step as one that started a
 /// second ago. `f32` has ~7 significant digits, so at an hour's elapsed
 /// seconds it can no longer resolve a frame; `f64` has ~16 and stays exact
-/// for far longer than any window keeps focus. `modules::claude`'s
-/// `phase_of` solves the same problem with an integer-millisecond modulo; it
-/// can, because its cycle length is an integer number of milliseconds, and
-/// this one's is a division by a pixel rate.
+/// for far longer than any window keeps focus. The library's
+/// `motion::breath` solves the same problem with an integer-millisecond
+/// modulo; it can, because its cycle length is an integer number of
+/// milliseconds, and this one's is a division by a pixel rate.
 fn phase_at(elapsed: Duration, overflow_px: f32, dwell: Duration, speed: f32) -> Phase {
     // The `is_finite` guard is for a degenerate measurement (a NaN width):
     // NaN fails every comparison, so without it the machine would fall
@@ -508,7 +519,7 @@ fn phase_at(elapsed: Duration, overflow_px: f32, dwell: Duration, speed: f32) ->
 ///
 /// This is the only number [`Marquee::draw`] takes from the animation, and
 /// the only thing the state machine is *for*: the sweep is a translation and
-/// nothing else (style guide §5 — no fade, no scale, no colour change).
+/// nothing else (style guide §6 — no fade, no scale, no colour change).
 fn offset_at(elapsed: Duration, overflow_px: f32, dwell: Duration, speed: f32) -> f32 {
     match phase_at(elapsed, overflow_px, dwell, speed) {
         Phase::DwellHead => 0.0,
@@ -518,7 +529,7 @@ fn offset_at(elapsed: Duration, overflow_px: f32, dwell: Duration, speed: f32) -
     }
 }
 
-/// One step of the §5 ping-pong. `progress` runs `0.0..1.0` across a sweep
+/// One step of the §6 ping-pong. `progress` runs `0.0..1.0` across a sweep
 /// (never reaching 1.0 — that instant is the next phase's start), which is
 /// what lets [`offset_at`] be a plain interpolation.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -542,12 +553,12 @@ enum Phase {
 /// translate between them. Under a proportional face there is no single
 /// pixel width for "50 characters" — `WWWWW` and `iiiii` differ by a factor
 /// of three — so any translation is an approximation, which the style guide
-/// says outright of the cap itself (§7: "measured in characters, not pixels
-/// — approximate under a proportional face"). Taking the average from the
+/// says outright of the cap itself (§7: "The limit counts
+/// characters, not pixels"). Taking the average from the
 /// title actually on screen keeps the approximation *self-consistent*: the
 /// window is exactly `max_chars/chars` of the full width, so it is narrower
 /// than the title if and only if the title is longer than the budget — which
-/// is precisely the character-count gate [`WindowTitle::is_marqueeing`]
+/// is precisely the character-count gate [`WindowTitle::marquee`]
 /// applies. The alternative (measuring a reference glyph once) would let the
 /// two disagree, and a timer ticking against a text that turned out to fit
 /// is exactly the standing-timer failure the gate exists to prevent.
@@ -566,7 +577,7 @@ fn window_width(full_width: f32, chars: usize, max_chars: usize) -> f32 {
 /// laid out in full and drawn translated.
 ///
 /// Teaching note (why a custom widget rather than composing stock ones):
-/// §5's sweep is specified in pixels per second, so the animation needs the
+/// §6's sweep is specified in pixels per second, so the animation needs the
 /// title's width in pixels — and text has a width only once a renderer has
 /// shaped it with a real font. iced exposes that measurement to widgets and
 /// nowhere else: [`Plain`] is the same paragraph cache the stock `text`
@@ -584,20 +595,19 @@ struct Marquee<'a> {
     content: &'a str,
     /// The window's width, in characters (see [`window_width`]).
     max_chars: usize,
-    /// `typography.size.bar`, passed in rather than read here: this widget
-    /// never sees a `saola_theme::Theme`.
+    /// `typography.roles.bar.size`, passed in rather than read here: this widget
+    /// never sees a `midgard::Theme`.
     size: f32,
-    /// `on_ink.secondary`, already converted — same reasoning as `size`.
+    /// `text.secondary`, already converted — same reasoning as `size`.
     color: Color,
     /// How long the current run has been going ([`WindowTitle::
     /// sweep_elapsed`]); turned into pixels by [`offset_at`] in `draw`, once
     /// the travel distance is known.
     elapsed: Duration,
-    /// `motion.marquee_dwell`, already resolved to a `Duration` by
-    /// [`WindowTitle::cache_motion`] — same reasoning as `size` and `color`:
-    /// this widget never sees a `saola_theme::Theme` to read it from itself.
+    /// [`Sweep::dwell`] — same reasoning as `size` and `color`:
+    /// this widget never sees a `midgard::Theme` to read it from itself.
     dwell: Duration,
-    /// `motion.marquee_speed`, in logical pixels per second.
+    /// [`Sweep::speed`], in logical pixels per second.
     speed: f32,
 }
 
@@ -683,7 +693,7 @@ where
     ///
     /// `clip_bounds` is the mechanism the renderer already uses for scrolled
     /// and overflowing text, so the tail (and, mid-sweep, the head) is simply
-    /// not rasterized outside the window — no fade at the edges, which §5
+    /// not rasterized outside the window — no fade at the edges, which §6
     /// forbids anyway.
     fn draw(
         &self,
@@ -725,26 +735,24 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use midgard::theme::{Mode, ResolveOptions, ThemeFile, INDEX_TOML};
 
     /// The stock theme, used everywhere a test needs *some* `&Theme` to
     /// construct a module or call the timing math against. Reading
-    /// `motion.marquee_dwell`/`marquee_speed` off this (below) rather than
+    /// the marquee timing off this (below) rather than
     /// re-declaring the old literal constants is what these tests were
     /// switched to do when the theme grew tokens for them — see the module
     /// doc comment's "Where the timing numbers come from".
     fn test_theme() -> Theme {
-        Theme::saola()
+        Theme::default()
     }
 
-    /// `motion.marquee_dwell`/`marquee_speed`, resolved once for the tests
+    /// The marquee dwell and speed, resolved once for the tests
     /// below that call [`phase_at`]/[`offset_at`] directly (rather than
     /// through a [`WindowTitle`], which caches them itself).
     fn test_motion() -> (Duration, f32) {
-        let motion = test_theme().motion;
-        (
-            Duration::from_millis(u64::from(motion.marquee_dwell)),
-            motion.marquee_speed,
-        )
+        let sweep = Sweep::of(&test_theme()).expect("the stock theme scrolls");
+        (sweep.dwell, sweep.speed)
     }
 
     #[test]
@@ -787,7 +795,7 @@ mod tests {
     #[test]
     fn tiny_limits_degrade_to_the_ellipsis_alone() {
         assert_eq!(truncate("abcdef", 1), "…");
-        // Not reachable from `panel.toml` (the parser rejects a non-positive
+        // Not reachable from `config.toml` (the parser rejects a non-positive
         // `max-chars`), but it must not panic or produce a stray ellipsis.
         assert_eq!(truncate("abcdef", 0), "");
     }
@@ -818,7 +826,7 @@ mod tests {
     /// `set_config` over rebuilding with `new`), restarts an in-flight
     /// marquee run when the knobs actually changed, and leaves the run
     /// alone when they didn't (a reload triggered by some *other* knob in
-    /// `panel.toml`).
+    /// `config.toml`).
     #[test]
     fn set_config_keeps_the_title_and_resets_the_sweep_only_on_change() {
         let mut module = showing(TitleOverflow::Marquee, 4, "a long overflowing title");
@@ -826,28 +834,66 @@ mod tests {
         assert!(module.sweep_epoch.is_some(), "the run is under way");
 
         // The same knobs again — an unrelated reload — must not reset it.
-        module.set_config(
-            WindowTitleConfig {
-                max_chars: 4,
-                overflow: TitleOverflow::Marquee,
-            },
-            &test_theme(),
-        );
+        module.set_config(WindowTitleConfig {
+            max_chars: 4,
+            overflow: TitleOverflow::Marquee,
+        });
         assert!(module.sweep_epoch.is_some());
 
         // Changed knobs restart the run from its head dwell…
-        module.set_config(
-            WindowTitleConfig {
-                max_chars: 8,
-                overflow: TitleOverflow::Marquee,
-            },
-            &test_theme(),
-        );
+        module.set_config(WindowTitleConfig {
+            max_chars: 8,
+            overflow: TitleOverflow::Marquee,
+        });
         assert_eq!(module.sweep_epoch, None);
         assert_eq!(module.sweep_elapsed, Duration::ZERO);
         // …and the title survives the swap.
         assert_eq!(module.title.as_deref(), Some("a long overflowing title"));
         assert_eq!(module.config.max_chars, 8);
+    }
+
+    /// The stock theme as reduced motion resolves it.
+    fn reduced_motion_theme() -> Theme {
+        let file = ThemeFile::from_toml_str(INDEX_TOML).expect("the built-in theme parses");
+        Theme::resolve(
+            &file,
+            ResolveOptions {
+                mode: Mode::Light,
+                reduce_motion: true,
+            },
+        )
+        .expect("the built-in theme resolves")
+    }
+
+    /// Turning on reduced motion reaches a running panel: the theme then
+    /// says to truncate, so the marquee stops, and turning it off again
+    /// starts from the head rather than from wherever the old run stood.
+    #[test]
+    fn a_live_theme_with_reduced_motion_stops_the_marquee() {
+        let mut module = showing(TitleOverflow::Marquee, 4, "a long overflowing title");
+        module.update(Message::Tick(Instant::now()));
+
+        module.set_theme(&reduced_motion_theme());
+        assert_eq!(module.marquee(), None);
+
+        module.set_theme(&test_theme());
+        assert!(module.marquee().is_some());
+        assert_eq!(module.sweep_epoch, None);
+        assert_eq!(module.sweep_elapsed, Duration::ZERO);
+    }
+
+    /// A theme change that keeps the timing (light to dark, say) does not
+    /// yank a sweeping title back to its head.
+    #[test]
+    fn a_live_theme_with_the_same_timing_leaves_the_sweep_alone() {
+        let mut module = showing(TitleOverflow::Marquee, 4, "a long overflowing title");
+        let start = Instant::now();
+        module.update(Message::Tick(start));
+
+        module.set_theme(&Theme::classic(Mode::Dark));
+
+        assert_eq!(module.sweep_epoch, Some(start));
+        assert!(module.marquee().is_some());
     }
 
     // -- the marquee's window ----------------------------------------------
@@ -906,8 +952,8 @@ mod tests {
 
     // -- the state machine -------------------------------------------------
 
-    /// 48 px of travel is exactly 2 s of sweep at the §5 rate
-    /// (`motion.marquee_speed`, 24 px/s in the stock theme), which makes
+    /// 48 px of travel is exactly 2 s of sweep at the §6 rate
+    /// ([`Sweep::speed`], 24 px/s in the stock theme), which makes
     /// every boundary in the cycle a whole second: dwell 0–2, sweep 2–4,
     /// dwell 4–6, sweep back 6–8.
     const TRAVEL: f32 = 48.0;
@@ -989,14 +1035,14 @@ mod tests {
     #[test]
     fn the_offset_never_leaves_the_travel_and_the_sweeps_are_linear() {
         let (dwell, speed) = test_motion();
-        // The frame cadence (`motion.frame`) the real subscription ticks at
+        // The frame cadence ([`FRAME`]) the real subscription ticks at
         // — used below only to pick a realistic sampling step, not because
         // `offset_at` itself depends on it.
-        let frame_tick = Duration::from_millis(u64::from(test_theme().motion.frame));
+        let frame_tick = FRAME;
 
         // Sampled at the real frame rate across two full cycles: the text is
         // never pulled past either end, and each sweep advances by the same
-        // distance every frame (linear, per §5 — no easing anywhere).
+        // distance every frame (linear, per §6 — no easing anywhere).
         let mut previous = 0.0f32;
         let mut elapsed = Duration::ZERO;
         while elapsed < at(16.0) {
@@ -1046,35 +1092,35 @@ mod tests {
     fn truncate_mode_never_animates() {
         // The default mode has no loop at all, however long the title: this
         // is what keeps a stock Saola desktop at exactly one animation
-        // (CLAUDE.md; style guide §5).
+        // (CLAUDE.md; style guide §6).
         let module = showing(TitleOverflow::Truncate, 5, "a title far past the limit");
         assert!(module.overflows());
-        assert!(!module.is_marqueeing());
+        assert!(module.marquee().is_none());
     }
 
     #[test]
     fn the_marquee_ticks_only_while_an_overflowing_title_is_on_screen() {
         // Opted in and overflowing: the one case that runs a timer.
         let mut module = showing(TitleOverflow::Marquee, 5, "abcdefgh");
-        assert!(module.is_marqueeing());
+        assert!(module.marquee().is_some());
 
         // A title within its budget — nothing to reveal, so nothing ticks.
         module.update(Message::Updated(Some("abc".to_owned())));
-        assert!(!module.is_marqueeing());
+        assert!(module.marquee().is_none());
 
         // Exactly at the limit is *within* it: the cap is inclusive, the
         // same boundary truncate's own tests pin.
         module.update(Message::Updated(Some("abcde".to_owned())));
-        assert!(!module.is_marqueeing());
+        assert!(module.marquee().is_none());
 
         // One character past it is the first case that moves.
         module.update(Message::Updated(Some("abcdef".to_owned())));
-        assert!(module.is_marqueeing());
+        assert!(module.marquee().is_some());
 
         // Focus leaving every window stops it too, with no separate path:
         // there is no title, so there is nothing overflowing.
         module.update(Message::Updated(None));
-        assert!(!module.is_marqueeing());
+        assert!(module.marquee().is_none());
     }
 
     #[test]
@@ -1083,7 +1129,7 @@ mod tests {
         // is a no-op within the budget — so the text on screen is the plain
         // title, not a capped one.
         let module = showing(TitleOverflow::Marquee, 50, "nvim — src/main.rs");
-        assert!(!module.is_marqueeing());
+        assert!(module.marquee().is_none());
         assert_eq!(
             truncate(module.title.as_deref().unwrap(), 50),
             "nvim — src/main.rs"
@@ -1127,8 +1173,8 @@ mod tests {
             offset_at(
                 module.sweep_elapsed,
                 TRAVEL,
-                module.marquee_dwell,
-                module.marquee_speed
+                test_motion().0,
+                test_motion().1
             ),
             0.0
         );
@@ -1160,14 +1206,14 @@ mod tests {
         let start = Instant::now();
         module.update(Message::Tick(start));
         module.update(Message::Tick(start + at(3.0)));
-        assert!(module.is_marqueeing());
+        assert!(module.marquee().is_some());
 
         // A shorter title closes the gate — the subscription goes back to
         // `none()` on the next recomputation — and the stored phase is put
         // away with it, so a later overflowing title starts from its head
         // rather than resuming this one's position.
         module.update(Message::Updated(Some("nvim".to_owned())));
-        assert!(!module.is_marqueeing());
+        assert!(module.marquee().is_none());
         assert_eq!(module.sweep_epoch, None);
         assert_eq!(module.sweep_elapsed, Duration::ZERO);
     }

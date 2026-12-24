@@ -5,54 +5,24 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-# `tag` and `version` must move together: `version` names the crate version
-# inside the tagged checkout, and cargo errors loudly if they disagree — which
-# is exactly the point, since a tag bump that forgets one of them is a bug.
+# The Midgard design system (imported as `midgard`). `tag` and `version` must
+# move together: `version` names the crate version inside the tagged checkout,
+# and cargo errors loudly if they disagree, since a tag bump that forgets one
+# of them is a bug. Bumping it is a deliberate, reviewed change, never a drift
+# to `branch = "main"`.
 #
-# Bumped v0.1.0 → v0.2.0 at Stage 11, deliberately (CLAUDE.md requires a tag
-# bump be a reviewed change, never a drift to `branch = "main"`). The panel's
-# niri minimap needs `style::container::dash` + its `DashState`, and the
-# `sizes.dash_*` geometry tokens behind it — all new in the v0.2.0 release.
-#
-# Bumped v0.2.0 → v0.3.0 at Stage 14.5 (the concept-alignment pass), equally
-# deliberately: the floating ledger bar needs `style::container::bar_pill` +
-# `sizes.panel_margin_ledger_top`, the weighted fonts (`ui_font` at the
-# guide's mandatory 500, `ui_font_regular` for the media title), the compact
-# in-bar pill heights (`panel_pill_media`/`panel_pill_clock`), the three
-# `bar_*_gap` tokens, and `media_title_max_width` — all new in v0.3.0. This
-# bump also retired the temporary `[patch]` that briefly pointed at the local
-# saola-theme working tree while v0.3.0 was still unreleased.
-#
-# Bumped v0.3.0 → v0.5.0 once the theme's column-strip release shipped: the
-# islands centre island needs the focused dash as its one solid ivory element
-# (so the clock stays plain ivory text, per the style guide's islands rules) —
-# the change this repo had been carrying a temporary `[patch]` for. That patch
-# is retired with this bump, same as the Stage 14.5 one before it, and the
-# repo builds standalone again (which the release-attached PKGBUILD requires).
-#
-# Bumped v0.5.0 → v0.15.0 to catch this repo back up with the released theme.
-# Three things changed on this side of the bump. First, the `rest` recipes
-# now take a `Chrome` (`style::button::rest`/`style::segmented::segment` grew
-# a `Chrome` parameter distinguishing shell chrome from controls inside an
-# app window) — the panel always passes `Chrome::Shell`, since the bar and
-# its popovers are shell surfaces, never an app window. Second,
-# `Theme::with_palette` (added in v0.6.0), which re-derives the on-surface
-# roles from a custom palette instead of leaving them pinned to the built-in
-# ivory/ink — see `src/config.rs`'s `build_theme`. Third, the v0.8.0 tokens
-# bundle's `motion.frame`/`motion.marquee_dwell`/`motion.marquee_speed` give
-# the window-title marquee (style guide §5) published timing values, so
-# `src/modules/window_title.rs`'s local `MARQUEE_DWELL`/`MARQUEE_TICK`/speed
-# constants — which predate those tokens — are replaced with values read
-# from the theme. v0.14.0 itself is a breaking release ("bound the avatar
-# file read in `Avatar::resolve`"; alpha-aware notification chrome, rest-span
-# toast motion, faded pills) but touches none of `avatar`, `style::
-# notification`, `life_rule`, or `icon_tile` — nothing this crate uses — so
-# it reaches this repo as a version bump only, no code follows it beyond the
-# three items above. v0.15.0 (tagged the same day) is additive only — avatar
-# placeholder, `widget::bar_row_container`, two notification-centre tokens —
-# and adds nothing this crate calls; it is pinned so the docs/ style-guide
-# copy and the code point at the same release.
-saola-theme = { git = "https://github.com/JorDunn/saola-theme", tag = "saola-theme-v0.15.0", version = "0.15.0" }
+# `live` adds `midgard::live`: the starting theme and the subscription that
+# reports every later change of theme file, theme selection or system light or
+# dark mode. It also turns on iced's `tokio` feature, which the panel already
+# uses.
+libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
+# The settings file all Midgard apps share, `~/.config/midgard/config.toml`:
+# finding it, reading the `[panel]` table out of it, and (feature `watch`)
+# following it while the panel runs. Same repo and **always the same tag** as
+# the line above: with two different tags, cargo builds `midgard-theme` twice.
+# The `state` feature stays off; it compiles SQLite, and the panel keeps no
+# history.
+midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["watch"] }
 iced_layershell = "0.19"
 # `svg` pulls in `resvg` (via `iced_tiny_skia`) for rasterizing the Lucide
 # icon assets embedded in `src/icons.rs` — see that module for the tinting
@@ -68,7 +38,7 @@ iced_layershell = "0.19"
 #
 # `advanced` exposes `iced::advanced` — the custom-widget API (`Widget`,
 # `layout`, and the renderer's text stack). One widget in this crate needs
-# it: the opt-in window-title marquee (style guide §5) sweeps at a rate given
+# it: the opt-in window-title marquee (style guide §6) sweeps at a rate given
 # in *pixels* per second, and a string's width in pixels exists only once a
 # renderer has shaped it with a real font. `iced::advanced::text::paragraph`
 # is where iced hands a widget that measurement (and the clipping to draw
@@ -103,7 +73,7 @@ libpulse-binding = "2.30.1"
 # version and is *not* Rust-semver-stable — new struct fields and enum
 # variants land in patch bumps — and tell consumers to use an exact
 # requirement. A niri upgrade is therefore a deliberate bump of this line,
-# same posture as the saola-theme tag above.
+# same posture as the libmidgard tag above.
 niri-ipc = "=26.4.0"
 # The JSON-lines codec for the socket above: one `Event` per line. niri-ipc
 # derives serde impls but deliberately does no I/O of its own beyond a
@@ -124,22 +94,12 @@ serde_json = "1"
 # dependency graph, so these flags land on that one runtime rather than
 # building a private copy.
 tokio = { version = "1", features = ["net", "io-util", "time"] }
-# `panel.toml` (Stage 14, moved off KDL on 2026-09-07). `src/config.rs`
-# walks the parsed `toml::Table` by hand (`get`, `as_str`, `as_array`, …)
-# rather than deriving a `serde`-style deserializer — see that module's doc
-# comment for why (precise per-knob warnings, and explicit code reads better
-# for CLAUDE.md's teaching-note rule). The format itself is the family
-# convention saola-capture set on 2026-08-08 and saola-files, saola-greeter
-# and saola-notifications follow: one config language across the desktop.
-# Pinned to the `0.9` line rather than the newer `1.x` deliberately —
-# saola-theme's own `saola-tokens` already depends on `toml = "0.9"` (it
-# parses the token files with it), so `toml` 0.9.12 and its whole support
-# cast (`toml_datetime`, `toml_parser`, `toml_writer`, `winnow`,
-# `serde_core`, `serde_spanned`) were already in `Cargo.lock` before this
-# line existed: matching that line adds **zero** net new crates instead of
-# compiling a second major version beside the first. Default features
-# (`parse`, `display`, `serde`, `std`); `serde` is how `Table`/`Value` get
-# their own `Deserialize` impls, not this crate deriving anything.
+# The value tree behind the `[panel]` table. `midgard-config` reads the file
+# and picks the table out; `src/config.rs` then walks it by hand (`get`,
+# `as_str`, `as_array`, …) — see that module's doc comment for why. Pinned to
+# the `0.9` line because `midgard-config` and `midgard-theme` use it too, so
+# this names a crate that is already in the build instead of adding a second
+# major version beside it.
 toml = "0.9"
 # Stage 19: resolves a tray item's `IconName` (e.g. `"slack"`) to a real
 # icon file via the freedesktop icon-theme spec — the same lookup GTK/Qt
@@ -154,9 +114,10 @@ toml = "0.9"
 # installed icon themes, which this panel doesn't want to depend on.
 freedesktop-icons = "0.4.0"
 # Stage 20: `#[derive(Serialize, Deserialize)]` on the `com.canonical.dbusmenu`
-# wire type in `src/modules/tray/menu.rs`. serde was already in the tree
-# (`serde_json`, `toml` and `niri-ipc` all pull it in, and zbus is built on it),
-# but a derive macro can only be *named* by a direct dependency — the
+# wire type in `src/modules/tray/menu.rs`, and the hand-written `Deserialize`
+# that `midgard-config` asks of the settings type in `src/config.rs`. serde was
+# already in the tree (`serde_json`, `toml` and `niri-ipc` all pull it in, and
+# zbus is built on it), but a derive macro can only be *named* by a direct dependency — the
 # alternative is `#[serde(crate = "zbus::zvariant::export::serde")]` on every
 # type, which is noise. No new code lands in the binary from this line.
 serde = { version = "1", features = ["derive"] }
@@ -178,13 +139,10 @@ udev = "0.9.3"
 # zbus all pull it in); like the `serde` line above, this adds a *name* rather
 # than new code in the binary.
 libc = "0.2"
-# Live-reload of `panel.toml`: the kernel's file-change signal, so a config
-# edit reaches the running panel without a restart (see `src/config_watch.rs`).
-# The safe binding over the raw inotify(7) syscalls — Linux-only, which this
-# panel already is (wlr-layer-shell, sysfs, udev). Chosen over the
-# cross-platform `notify` crate because notify spawns and owns its own watcher
-# thread, while inotify's `stream` feature (a default feature; it adapts the
-# inotify fd through tokio's `AsyncFd`, using the `net` feature this crate
-# already enables) yields a plain async `Stream` — which is exactly the shape
-# an iced subscription wants, with no extra thread to bridge.
-inotify = "0.11"
+
+[dev-dependencies]
+# Draws a widget with no window, so a test can put the pointer on a tray menu
+# row and read the pixels back. Versions match the `iced` line above; `png`
+# decodes the snapshot file that `iced_test` writes, its only way out.
+iced_test = "0.14"
+png = "0.18"

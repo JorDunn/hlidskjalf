@@ -36,8 +36,9 @@ use chrono::{DateTime, Local, Timelike};
 use iced::widget::button::Status;
 use iced::widget::{button, text};
 use iced::{Center, Element, Fill, Subscription};
-use saola_theme::convert::ColorExt;
-use saola_theme::{style, Chrome, Surface, Theme};
+use midgard::convert::ColorExt;
+use midgard::theme::PADDINGS;
+use midgard::{style, Chrome, Theme};
 
 use crate::config::PanelStyle;
 
@@ -106,15 +107,15 @@ impl Clock {
         // control inside an app window, so `Chrome::Window` (which recedes
         // rest into a translucent fill instead of a solid ivory pill) never
         // applies here.
-        let pill = style::button::rest(theme, Surface::Ink, Chrome::Shell);
+        let pill = style::button::rest(theme, Chrome::Shell);
         button(
             text(reading)
-                .size(theme.typography.size.bar)
+                .size(theme.typography.roles.bar.size)
                 .height(Fill)
                 .align_y(Center),
         )
         .height(theme.sizes.panel_pill_clock)
-        .padding([0.0, theme.sizes.panel_pill_clock / 2.0])
+        .padding([0.0, PADDINGS.pill_button[1]])
         .style(move |iced_theme, _status| pill(iced_theme, Status::Active))
         .into()
     }
@@ -133,11 +134,11 @@ impl Clock {
     /// placed in, so "the island's text color" is not something a widget can
     /// pick up by being nested. Every module on this bar therefore names its
     /// role and converts it with `ColorExt::into_iced` — the hop from a
-    /// `saola_theme` color to iced's own `Color` type.
+    /// `midgard` color to iced's own `Color` type.
     fn islands_text(&self, theme: &Theme, reading: String) -> Element<'_, Message> {
         text(reading)
-            .size(theme.typography.size.bar)
-            .color(theme.on_ink.primary.into_iced())
+            .size(theme.typography.roles.bar.size)
+            .color(theme.ground(Chrome::Shell).text.primary.into_iced())
             .into()
     }
 

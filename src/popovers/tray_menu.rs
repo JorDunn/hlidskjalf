@@ -1,6 +1,6 @@
 //! The tray-menu popover's content — [`crate::popover::PopoverKind::
 //! TrayMenu`]'s real body, rendering Stage 20's [`Menu`]/[`MenuNode`] model
-//! (`crate::modules::tray::menu`) inside the ink shell `crate::popover`
+//! (`crate::modules::tray::menu`) inside the popover surface `crate::popover`
 //! proved the open/close lifecycle with.
 //!
 //! Same split as `crate::popovers::quick_settings`: the lifecycle manager
@@ -19,32 +19,25 @@
 //! # The mapping from [`MenuNode`] to widgets
 //!
 //! - **A row** (`MenuItemKind::Standard`) is a `button` at `sizes.list_row`
-//!   height, styled by [`row_style`] below — not one of `saola_theme::
-//!   style::button`'s four variants, because none of them is "quiet at rest,
-//!   terracotta on hover" (see that function's doc comment for why a new one
-//!   was built rather than reused, and the flagged `saola-theme` gap it
-//!   leaves).
+//!   height, in `midgard::style::button::menu_row`: no fill at rest, the
+//!   theme's selection fill and its text color under the pointer.
 //! - **A separator** (`MenuItemKind::Separator`) is `iced::widget::rule::
-//!   horizontal`, styled with `saola_theme::style::rule::rest` — the theme's
+//!   horizontal`, styled with `midgard::style::rule::rest` — the theme's
 //!   one rule style, unchanged.
 //! - **A toggle mark** (`toggle_type != ToggleType::None`) is a leading
-//!   glyph: terracotta when `toggle_state == On` (the one rule's "on/
-//!   selected/live" case, at element scale — a glyph, never a whole-row
-//!   flood, per CLAUDE.md's bar-scale rule applied here to list rows), quiet
-//!   otherwise. **No Lucide asset** — see "Flagged: no check/chevron
-//!   icons" below. **Not a real `checkbox`/`toggler` widget**, deliberately:
-//!   those widgets own their own click (`on_toggle`) and would fight the
-//!   *row's* `on_press` for the same click — and would be lying anyway,
-//!   since dbusmenu's toggle state is the *application's* to decide
-//!   (`Event("clicked")` goes out, and the row's mark only changes once a
-//!   `LayoutUpdated`/`ItemsPropertiesUpdated`-triggered re-read comes back
-//!   with a new `toggle-state`). What *is* carried over from `saola_theme::
-//!   style::toggles` is the color convention those widgets themselves
-//!   follow (off = quiet, on = terracotta) — the glyph just paints it
-//!   without a second interactive widget underneath the row.
+//!   glyph, drawn only when `toggle_state == On`. It sets no color of its
+//!   own: like the label, it takes the color `menu_row` picks for the row,
+//!   so it stays readable on the selection fill in every theme. **No Lucide
+//!   asset** — see "Flagged: no check/chevron icons" below. **Not a real
+//!   `checkbox`/`toggler` widget**, deliberately: those widgets own their own
+//!   click (`on_toggle`) and would fight the *row's* `on_press` for the same
+//!   click — and would be lying anyway, since dbusmenu's toggle state is the
+//!   *application's* to decide (`Event("clicked")` goes out, and the row's
+//!   mark only changes once a `LayoutUpdated`/`ItemsPropertiesUpdated`-
+//!   triggered re-read comes back with a new `toggle-state`).
 //! - **Disabled** (`!enabled`) rows get no `.on_press` at all, so iced
-//!   reports `button::Status::Disabled` on its own and [`row_style`] reads
-//!   `on_ink.disabled` for it — the same "honest, unprompted disabled"
+//!   reports `button::Status::Disabled` on its own and `menu_row` draws the
+//!   theme's disabled text for it — the same "honest, unprompted disabled"
 //!   pattern `quick_settings::toggle_grid` already uses.
 //! - **A submenu row** (`has_submenu`) gets a trailing arrow glyph and, when
 //!   expanded, its children render nested directly beneath it, indented by
@@ -95,18 +88,8 @@
 //! Adding real icons later is a Stage 8-style asset addition, not a
 //! rendering change here.
 //!
-//! # Flagged: no dedicated `saola-theme` tokens for this popover
+//! # Flagged: no dedicated `libmidgard` tokens for this popover
 //!
-//! - **The row hover/press style** ([`row_style`]) is built by hand from the
-//!   same tokens `style::button::bare`/`active` read
-//!   (`palette.accent`/`palette.paper`/`on_ink.primary`/`on_ink.disabled`),
-//!   because neither of those two helpers is "quiet at rest, terracotta on
-//!   hover only" — `bare` never turns terracotta, `active` is terracotta at
-//!   rest. Per CLAUDE.md ("if a needed style doesn't exist, add it to
-//!   saola-theme — don't restyle locally") this is a candidate for
-//!   promotion (`style::button::selectable`, say) rather than a permanent
-//!   local fixture — flagged, not promoted, since this is its only
-//!   consumer today.
 //! - **The separator's reserved vertical space** reuses `sizes.island_gap`
 //!   (10, the closest existing "gap between things" token) rather than a
 //!   dedicated `sizes.popover_separator_gap` — [`separator`]'s doc comment.
@@ -143,11 +126,10 @@ use std::collections::HashSet;
 use iced::futures::channel::mpsc;
 use iced::futures::stream::StreamExt;
 use iced::futures::{SinkExt, Stream};
-use iced::widget::button::Status as ButtonStatus;
 use iced::widget::{button, column, container, row, rule, scrollable, text};
-use iced::{Background, Border, Color, Element, Fill, Subscription};
-use saola_theme::convert::ColorExt;
-use saola_theme::{style, Surface, Theme};
+use iced::{Element, Fill, Subscription};
+use midgard::convert::ColorExt;
+use midgard::{style, Chrome, Theme};
 use zbus::Connection;
 
 use crate::modules::tray::menu::{self, Menu, MenuItemKind, MenuNode, ToggleState, ToggleType};
@@ -397,12 +379,12 @@ pub fn view<'a>(theme: &Theme, state: &'a TrayMenuState) -> Element<'a, crate::M
         .width(Fill)
         .height(Fill)
         .spacing(theme.sizes.pill_gap / 2.0)
-        .style(style::scrollable::rest(theme, Surface::Ink))
+        .style(style::scrollable::rest(theme, Chrome::Shell))
         .into(),
         None => container(
             text("Loading…")
-                .size(theme.typography.size.bar)
-                .color(theme.on_ink.secondary.into_iced()),
+                .size(theme.typography.roles.bar.size)
+                .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
         )
         .height(theme.sizes.list_row)
         .align_y(iced::Center)
@@ -410,7 +392,7 @@ pub fn view<'a>(theme: &Theme, state: &'a TrayMenuState) -> Element<'a, crate::M
     };
 
     container(content)
-        .style(style::container::popover(theme))
+        .style(style::container::popover(theme, Chrome::Shell))
         // Asymmetric on purpose (2026-08-01): `popover_padding` (the
         // dedicated content-padding token, same as `quick_settings`) on
         // three sides, but only `pill_gap` on the right, so the
@@ -419,8 +401,7 @@ pub fn view<'a>(theme: &Theme, state: &'a TrayMenuState) -> Element<'a, crate::M
         // out of the rows' width. The scrollable's inner container (above)
         // gives the missing `popover_padding - pill_gap` back to the
         // *content*, so rows keep symmetric margins whether or not the rail
-        // is showing. The vertical margins keep the full-height rail clear
-        // of the popover's rounded corners.
+        // is showing.
         .padding(iced::padding::all(theme.sizes.popover_padding).right(theme.sizes.pill_gap))
         .width(Fill)
         .height(Fill)
@@ -500,17 +481,18 @@ fn rows_view<'a>(
 /// full width — `style::rule::rest` is the theme's one rule style, applied
 /// unchanged.
 fn separator<'a>(theme: &Theme) -> Element<'a, crate::Message> {
-    container(rule::horizontal(1.0).style(style::rule::rest(theme, Surface::Ink)))
+    container(rule::horizontal(1.0).style(style::rule::rest(theme, Chrome::Shell)))
         .padding(iced::padding::vertical(theme.sizes.island_gap / 2.0))
         .width(Fill)
         .into()
 }
 
 /// One clickable (or disabled) row: an optional leading toggle mark, the
-/// label, and an optional trailing submenu arrow, wrapped in a `button`
-/// styled by [`row_style`].
+/// label, and an optional trailing submenu arrow, wrapped in a `button` in
+/// the library's `menu_row` style (quiet at rest, the selection fill under the
+/// pointer).
 fn row_view<'a>(theme: &Theme, node: &'a MenuNode, expanded: bool) -> Element<'a, crate::Message> {
-    let text_size = theme.typography.size.bar;
+    let text_size = theme.typography.roles.bar.size;
     let gap = theme.sizes.bar_icon_gap;
 
     let mut children: Vec<Element<'a, crate::Message>> = Vec::new();
@@ -525,32 +507,19 @@ fn row_view<'a>(theme: &Theme, node: &'a MenuNode, expanded: bool) -> Element<'a
         } else {
             ""
         };
-        let color = if on {
-            theme.palette.accent
-        } else {
-            theme.on_ink.secondary
-        };
-        children.push(text(glyph).size(text_size).color(color.into_iced()).into());
+        children.push(text(glyph).size(text_size).into());
     }
 
-    let label_color = if node.enabled {
-        theme.on_ink.primary
-    } else {
-        theme.on_ink.disabled
-    };
-    children.push(
-        text(node.label.clone())
-            .size(text_size)
-            .color(label_color.into_iced())
-            .width(Fill)
-            .into(),
-    );
+    // The mark, the label and the arrow set no color of their own, so they
+    // inherit the one `menu_row` picks for the button's status. A fixed color
+    // would vanish under the pointer in a theme whose selection fill *is*
+    // that color.
+    children.push(text(node.label.clone()).size(text_size).width(Fill).into());
 
     if node.has_submenu {
         children.push(
             text(if expanded { "⌄" } else { "›" })
                 .size(text_size)
-                .color(theme.on_ink.secondary.into_iced())
                 .into(),
         );
     }
@@ -564,7 +533,7 @@ fn row_view<'a>(theme: &Theme, node: &'a MenuNode, expanded: bool) -> Element<'a
         .width(Fill)
         .height(theme.sizes.list_row)
         .padding(iced::padding::horizontal(theme.sizes.pill_gap))
-        .style(row_style(theme, node.enabled));
+        .style(style::button::menu_row(theme, Chrome::Shell, node.enabled));
 
     if node.enabled {
         let message = if node.has_submenu {
@@ -575,57 +544,6 @@ fn row_view<'a>(theme: &Theme, node: &'a MenuNode, expanded: bool) -> Element<'a
         element.on_press(message).into()
     } else {
         element.into()
-    }
-}
-
-/// A menu row's own style: quiet (no fill) at rest, terracotta with an
-/// ivory label on hover/press — the one rule's "selected" case, read
-/// literally for a list row (the item the pointer is over is the one about
-/// to be activated). Disabled rows never receive a hover/press status at
-/// all (no `.on_press` means iced reports `Status::Disabled`
-/// unconditionally — verified against `iced_widget-0.14.2/src/button.rs`,
-/// the same fact `quick_settings::toggle_grid` already leans on), so the
-/// `enabled` parameter only has to pick the *resting* label color.
-///
-/// Not one of `saola_theme::style::button`'s four variants: `bare` never
-/// turns terracotta on hover, and `active` is terracotta *at rest* (an
-/// always-on state, not a transient one), so neither expresses "quiet
-/// until hovered". Built directly from the same token fields those helpers
-/// read (`palette.accent`, `palette.paper`, `on_ink.primary`/`.disabled`) —
-/// per CLAUDE.md, this is a flagged `saola-theme` candidate
-/// (`style::button::selectable`, say), not a permanent local fixture; see
-/// the module doc comment's flagged-gaps section.
-///
-/// Built fresh per row (not hoisted and shared) for the same reason
-/// `quick_settings.rs`'s `cell`/`transport` closures are — see that
-/// module's gotcha 1: the returned `impl Fn` closure has no `Copy`/`Clone`
-/// impl, and `button::style` takes it by value, so a single instance
-/// couldn't be reused across a list of rows anyway.
-fn row_style(theme: &Theme, enabled: bool) -> impl Fn(&iced::Theme, ButtonStatus) -> button::Style {
-    let radius = theme.radii.selection;
-    let accent = theme.palette.accent.into_iced();
-    let on_accent = theme.palette.paper.into_iced();
-    let rest_color = if enabled {
-        theme.on_ink.primary.into_iced()
-    } else {
-        theme.on_ink.disabled.into_iced()
-    };
-
-    move |_, status| {
-        let (background, text_color) = match status {
-            ButtonStatus::Hovered | ButtonStatus::Pressed => (Some(accent), on_accent),
-            ButtonStatus::Active | ButtonStatus::Disabled => (None, rest_color),
-        };
-        button::Style {
-            background: background.map(Background::Color),
-            text_color,
-            border: Border {
-                color: Color::TRANSPARENT,
-                width: 0.0,
-                radius: radius.into(),
-            },
-            ..button::Style::default()
-        }
     }
 }
 
@@ -690,6 +608,109 @@ fn stream_for(item_id: &String) -> impl Stream<Item = crate::Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use midgard::theme::Mode;
+
+    /// Draw one row, put the pointer on it, and return its RGBA pixels.
+    fn hovered_row_pixels(theme: &Theme, node: &MenuNode, name: &str) -> Vec<u8> {
+        let size = iced::Size::new(theme.sizes.menu_width, theme.sizes.list_row);
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            size,
+            row_view(theme, node, false),
+        );
+        ui.point_at(iced::Point::new(size.width / 2.0, size.height / 2.0));
+        let snapshot = ui.snapshot(&iced::Theme::Dark).expect("the row draws");
+
+        // `matches_image` writes the file when it is missing, which is the
+        // one way to get at a snapshot's pixels.
+        let directory =
+            std::env::temp_dir().join(format!("saola-panel-row-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        assert!(snapshot
+            .matches_image(directory.join("row"))
+            .expect("the snapshot saves"));
+        let written = std::fs::read_dir(&directory)
+            .expect("the snapshot directory exists")
+            .next()
+            .expect("one file was written")
+            .expect("the entry reads")
+            .path();
+        let file = std::io::BufReader::new(std::fs::File::open(written).expect("it opens"));
+        let mut reader = png::Decoder::new(file).read_info().expect("a PNG");
+        let mut pixels = vec![0; reader.output_buffer_size().expect("it fits in memory")];
+        reader.next_frame(&mut pixels).expect("one frame");
+        let _ = std::fs::remove_dir_all(&directory);
+        pixels
+    }
+
+    /// Whether anything in the picture is drawn in `color`, give or take the
+    /// rounding of anti-aliasing.
+    fn shows(pixels: &[u8], color: midgard::theme::Color) -> bool {
+        let want = color.into_iced().into_rgba8();
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| (0..3).all(|i| pixel[i].abs_diff(want[i]) <= 16))
+            .count()
+            >= 4
+    }
+
+    /// Everything on the row under the pointer reads in every theme. Each row
+    /// here draws one thing only, so a part given a color of its own cannot
+    /// hide behind the others.
+    #[test]
+    fn every_part_of_a_hovered_row_is_drawn_in_the_selected_text_color() {
+        let label = MenuNode {
+            label: "MMMM".to_string(),
+            ..node(1)
+        };
+        let check = MenuNode {
+            toggle_type: ToggleType::Checkmark,
+            toggle_state: ToggleState::On,
+            ..node(2)
+        };
+        let radio = MenuNode {
+            toggle_type: ToggleType::Radio,
+            toggle_state: ToggleState::On,
+            ..node(3)
+        };
+        let submenu = MenuNode {
+            has_submenu: true,
+            ..node(4)
+        };
+
+        for theme in [
+            Theme::index(Mode::Light),
+            Theme::index(Mode::Dark),
+            Theme::classic(Mode::Light),
+            Theme::classic(Mode::Dark),
+        ] {
+            let ground = theme.ground(Chrome::Shell);
+            for (part, node) in [
+                ("label", &label),
+                ("check mark", &check),
+                ("radio mark", &radio),
+                ("submenu arrow", &submenu),
+            ] {
+                let name = format!("{}-{:?}-{}", theme.name, theme.mode, node.id);
+                let pixels = hovered_row_pixels(&theme, node, &name);
+                assert!(
+                    shows(&pixels, ground.interaction.selection),
+                    "{} {:?}: the hovered row is not filled",
+                    theme.name,
+                    theme.mode,
+                );
+                assert!(
+                    shows(&pixels, ground.interaction.on_selection),
+                    "{} {:?}: the {part} cannot be seen on a hovered row",
+                    theme.name,
+                    theme.mode,
+                );
+            }
+        }
+    }
+
     use crate::modules::tray::menu::MenuNode;
 
     fn node(id: i32) -> MenuNode {
@@ -714,20 +735,20 @@ mod tests {
 
     #[test]
     fn height_is_positive_and_derived_from_tokens() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         assert!(height(&theme) > 0.0);
     }
 
     #[test]
     fn view_renders_without_panicking_with_no_menu_yet() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let state = TrayMenuState::opening("dummy".to_string());
         let _: Element<'_, crate::Message> = view(&theme, &state);
     }
 
     #[test]
     fn view_renders_without_panicking_with_a_real_tree() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let mut state = TrayMenuState::opening("dummy".to_string());
         state.set_menu(Some(Menu {
             revision: 0,

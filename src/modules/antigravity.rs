@@ -162,12 +162,13 @@
 //! these semaphore dots: the status hues never fill a control, a pill, a
 //! border, or any text elsewhere.
 //!
-//! The two "still running" states breathe — their fill alpha animates between
-//! `motion.breathe_min_opacity` and 1.0 over `motion.breathe` ms (see
-//! [`breath_at`]) — and the three settled states are steady. That split is
-//! itself information: **movement on the bar always means work in progress.**
-//! See [`breathes`] for the predicate and [`Antigravity::subscription`] for
-//! the animation timer and why it is allowed to exist.
+//! The two "still running" states breathe — their fill alpha follows
+//! `midgard::motion::breath`, between `motion.breathe.floor` and 1.0 once per
+//! `motion.breathe.period` ms — and the three settled states are steady. That
+//! split is itself information: **movement on the bar always means work in
+//! progress.** See [`breathes`] for the predicate and
+//! [`Antigravity::subscription`] for the animation timer and why it is allowed
+//! to exist.
 //!
 //! # No session-end event: the stale dot is worse here, and still not swept
 //!
@@ -200,9 +201,9 @@ use iced::futures::{SinkExt, Stream};
 use iced::time::Instant;
 use iced::widget::{container, row, Space};
 use iced::{Element, Subscription};
-use saola_theme::convert::ColorExt;
-use saola_theme::style::container::SessionStatus;
-use saola_theme::{style, Theme};
+use midgard::convert::ColorExt;
+use midgard::style::container::SessionStatus;
+use midgard::{motion, style, Chrome, Theme};
 use zbus::{Connection, MatchRule, MessageStream};
 
 use crate::icons::{self, Icon};
@@ -278,8 +279,8 @@ const TOKENS_MEMBER: &str = "TokensChanged";
 /// How often the breathing animation is redrawn while it is running.
 ///
 /// A **frame budget, not a design token** — which is why it lives here as a
-/// named constant rather than in saola-theme (the theme owns the breath's
-/// *duration* and *depth*, `motion.breathe` and `motion.breathe_min_opacity`;
+/// named constant rather than in libmidgard (the theme owns the breath's
+/// *duration* and *depth*, `motion.breathe` and `motion.breathe.floor`;
 /// how finely the panel samples that curve is the panel's business). 100 ms
 /// is roughly a twenty-fourth of the 2400 ms cycle, which is far more than
 /// enough for a 16 px dot fading between two alphas: the eye reads the *rate*
@@ -289,7 +290,7 @@ const BREATH_TICK: Duration = Duration::from_millis(100);
 /// One tracked conversation: the id the emitter reports it under, and its
 /// last known state.
 ///
-/// [`SessionStatus`] is saola-theme's own enum ([`style::container::
+/// [`SessionStatus`] is libmidgard's own enum ([`style::container::
 /// status_dot`] takes it), deliberately reused rather than mirrored locally —
 /// exactly as `claude.rs` and `columns.rs` reuse the theme's enums. The theme
 /// is the authority on what states a semaphore dot can be in, and a parallel
@@ -555,9 +556,8 @@ pub struct Antigravity {
     /// nothing after it.
     breath_epoch: Option<Instant>,
     /// How long the current breathing run has been going, as of the last
-    /// tick. Turned into an opacity at render time by [`phase_of`] +
-    /// [`breath_at`] — those need `motion.breathe` and
-    /// `motion.breathe_min_opacity`, and the theme is only in hand inside
+    /// tick. Turned into an opacity at render time by `motion::breath`,
+    /// which needs the theme, and that is only in hand inside
     /// [`Antigravity::view`].
     breath_elapsed: Duration,
 }
@@ -645,6 +645,21 @@ impl Antigravity {
             .collect()
     }
 
+    /// The fill alpha of one dot: the library's breathing curve for a
+    /// running status, full for a settled one.
+    ///
+    /// `motion::breath` follows `motion.breathe`, which the theme resolver
+    /// has already swapped for the gentler curve under reduced motion, so
+    /// there is nothing to check here: the dots keep breathing either way.
+    /// Every dot reads the same elapsed time, so the row pulses together.
+    fn dot_opacity(&self, theme: &Theme, status: SessionStatus) -> f32 {
+        if breathes(status) {
+            motion::breath(theme, self.breath_elapsed)
+        } else {
+            1.0
+        }
+    }
+
     /// Renders the module's glyph and the dot row — or nothing at all when no
     /// conversation is tracked (`Space::new()` with no size is a zero-area
     /// widget — the region simply closes up around it).
@@ -652,7 +667,7 @@ impl Antigravity {
     /// The leading brand mark ([`Icon::Antigravity`], named directly: unlike
     /// `modules::claude` there is no icon knob to switch on, because
     /// Antigravity has exactly one mark) is a bare ivory bar icon, exactly
-    /// like `network`/`battery`'s glyphs: `icon_bar`-sized, `on_ink.primary`,
+    /// like `network`/`battery`'s glyphs: `icon_bar`-sized, `text.primary`,
     /// steady — it never breathes and never takes a status color; the dots
     /// alone carry state. It is what makes the row read as *agy's* dots now
     /// that the module sits in its own group beside Claude Code's, and it is
@@ -662,7 +677,7 @@ impl Antigravity {
     /// Built exactly like `columns.rs`'s dash strip, deliberately: a
     /// `container` draws its background across its own bounds, so the dot *is*
     /// the container and the zero-area `Space` is just the child it needs to
-    /// have. `sizes.dash_height` square plus `status_dot`'s `radii.pill`
+    /// have. `sizes.dash_height` square plus `status_dot`'s `radius.indicator`
     /// closes it into a circle, and the row is spaced with the same
     /// `sizes.dash_gap` the minimap uses. Every value is a token; the only
     /// number this module contributes is the breath opacity, which is an
@@ -676,22 +691,16 @@ impl Antigravity {
             return Space::new().into();
         }
 
-        // Computed once for the whole row, not per dot: every breathing
-        // conversation shares one phase, so the row pulses together rather
-        // than shimmering out of step.
-        let phase = phase_of(self.breath_elapsed, theme.motion.breathe);
-        let breath = breath_at(phase, theme.motion.breathe_min_opacity);
-
         let dots = self.sessions.entries.iter().map(|session| {
-            let opacity = if breathes(session.status) {
-                breath
-            } else {
-                1.0
-            };
             container(Space::new())
                 .width(theme.sizes.dash_height)
                 .height(theme.sizes.dash_height)
-                .style(style::container::status_dot(theme, session.status, opacity))
+                .style(style::container::status_dot(
+                    theme,
+                    Chrome::Shell,
+                    session.status,
+                    self.dot_opacity(theme, session.status),
+                ))
                 .into()
         });
 
@@ -704,7 +713,7 @@ impl Antigravity {
             icons::icon(
                 Icon::Antigravity,
                 theme.sizes.icon_bar,
-                theme.on_ink.primary.into_iced(),
+                theme.ground(Chrome::Shell).text.primary.into_iced(),
             ),
             row(dots)
                 .spacing(theme.sizes.dash_gap)
@@ -746,10 +755,10 @@ impl Antigravity {
     /// beside it. Because it keys on the function, `modules::claude`'s worker
     /// and this one are distinct subscriptions even though their bodies are
     /// near-identical; both run, each on its own interface.
-    /// `iced::time::every` keys on its `Duration`, which is a constant here —
-    /// and the *same* constant `claude.rs` uses, so iced treats the two
-    /// modules' breath timers as one subscription and both rows pulse off it
-    /// (which is what a viewer would expect anyway: one bar, one breath).
+    /// The breath timer is this module's own. `claude.rs` ticks at the same
+    /// interval, but each module maps the tick into its own message type, so
+    /// iced runs two subscriptions, and each module keeps its own start time:
+    /// the two rows of dots need not breathe in phase.
     pub fn subscription(&self) -> Subscription<Message> {
         let worker = Subscription::run(antigravity_stream);
 
@@ -766,7 +775,7 @@ impl Antigravity {
 /// progress (see the module doc comment).
 ///
 /// A free function rather than a method because [`SessionStatus`] is
-/// saola-theme's type, not this crate's: Rust's orphan rule means only the
+/// libmidgard's type, not this crate's: Rust's orphan rule means only the
 /// defining crate may add inherent impls to it. Exhaustive `match` (no `_`
 /// arm) on purpose — a sixth status added to the theme becomes a compile
 /// error here, which is the only place that would otherwise silently guess.
@@ -775,40 +784,6 @@ fn breathes(status: SessionStatus) -> bool {
         SessionStatus::Working | SessionStatus::Subagents => true,
         SessionStatus::Attention | SessionStatus::Done | SessionStatus::Idle => false,
     }
-}
-
-/// Where in the breath cycle `elapsed` lands, as a fraction in `0.0..1.0`.
-///
-/// The modulo is done in **integer milliseconds** before any float division:
-/// that is what keeps a run that has been breathing for an hour as precise as
-/// one that started a second ago, instead of losing bits to an ever-growing
-/// `f32`.
-///
-/// A zero (or absurd) `cycle_ms` would be a division by zero, so it degrades
-/// to phase 0 — a steady dot at the dim end rather than a `NaN` the theme
-/// would have to defend against.
-fn phase_of(elapsed: Duration, cycle_ms: u32) -> f32 {
-    if cycle_ms == 0 {
-        return 0.0;
-    }
-    let cycle_ms = u128::from(cycle_ms);
-    (elapsed.as_millis() % cycle_ms) as f32 / cycle_ms as f32
-}
-
-/// The opacity multiplier at a given phase: `min` at the ends of the cycle,
-/// `1.0` at its midpoint, moving as a cosine in between.
-///
-/// Teaching note (why a cosine and not a triangle): the obvious "count up,
-/// then count down" ramp is a *sawtooth in velocity* — the dot changes
-/// brightness at a constant rate and then reverses direction instantly at
-/// each end, which the eye reads as a flicker or a twitch, not a breath.
-/// `(1 - cos(2πp)) / 2` eases in and out: its slope is zero at both turning
-/// points, so the fade slows to a stop and reverses smoothly. The result is
-/// then mapped from `0.0..=1.0` onto `min..=1.0`, so the dot never disappears
-/// entirely at the dim end.
-fn breath_at(phase: f32, min: f32) -> f32 {
-    let eased = (1.0 - (phase * std::f32::consts::TAU).cos()) / 2.0;
-    min + (1.0 - min) * eased
 }
 
 /// Folds one `StatusChanged` event into the session list.
@@ -1183,6 +1158,8 @@ async fn watch_antigravity(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iced::advanced::subscription::into_recipes;
+    use midgard::theme::{Mode, ResolveOptions, ThemeFile, INDEX_TOML};
 
     /// Transcript-less fold — the shape most status tests in this module want,
     /// kept as a shim so those read as the status-fold tests they are. The
@@ -1884,62 +1861,94 @@ mod tests {
         assert!(!sessions.any_breathing());
     }
 
-    // -- the breath curve --------------------------------------------------
-
     #[test]
-    fn phase_wraps_at_the_cycle_boundary() {
-        let cycle = 2400;
-        assert_eq!(phase_of(Duration::ZERO, cycle), 0.0);
-        assert_eq!(phase_of(Duration::from_millis(600), cycle), 0.25);
-        assert_eq!(phase_of(Duration::from_millis(1200), cycle), 0.5);
-        // Second cycle: same phase as the first, no drift.
-        assert_eq!(phase_of(Duration::from_millis(3600), cycle), 0.5);
-        // An hour in, still exact — the modulo happens in integer ms.
-        assert_eq!(
-            phase_of(
-                Duration::from_secs(3600) + Duration::from_millis(1200),
-                cycle
-            ),
-            0.5
-        );
+    fn the_timer_runs_only_while_a_running_dot_is_on_screen() {
+        // One recipe is the bus worker alone; the second is the tick.
+        let recipes = |module: &Antigravity| into_recipes(module.subscription()).len();
+        let mut antigravity = Antigravity::default();
+        let mut sessions = Sessions::default();
+        assert_eq!(recipes(&antigravity), 1);
+
+        for (status, expected) in [
+            ("attention", 1),
+            ("done", 1),
+            ("idle", 1),
+            ("working", 2),
+            ("subagent", 2),
+            ("done", 1),
+        ] {
+            fold(&mut sessions, "a".to_string(), status);
+            antigravity.update(Message::Updated(sessions.clone()));
+            assert_eq!(recipes(&antigravity), expected, "status {status:?}");
+        }
+    }
+
+    // -- the dot opacity ---------------------------------------------------
+
+    /// The built-in theme, resolved with reduced motion on or off.
+    fn resolved_theme(reduce_motion: bool) -> Theme {
+        let file = ThemeFile::from_toml_str(INDEX_TOML).expect("the built-in theme parses");
+        Theme::resolve(
+            &file,
+            ResolveOptions {
+                mode: Mode::Dark,
+                reduce_motion,
+            },
+        )
+        .expect("the built-in theme resolves")
+    }
+
+    /// A module whose breathing run is `elapsed` old.
+    fn breathing_for(elapsed: Duration) -> Antigravity {
+        let mut antigravity = Antigravity::default();
+        let start = Instant::now();
+        antigravity.update(Message::Tick(start));
+        antigravity.update(Message::Tick(start + elapsed));
+        antigravity
     }
 
     #[test]
-    fn phase_degrades_instead_of_dividing_by_zero() {
-        assert_eq!(phase_of(Duration::from_millis(500), 0), 0.0);
-    }
-
-    #[test]
-    fn the_breath_spans_the_themes_range_smoothly() {
-        let min = 0.45;
-        // Dim at both ends of the cycle, bright dead centre.
-        assert!((breath_at(0.0, min) - min).abs() < 1e-5);
-        assert!((breath_at(1.0, min) - min).abs() < 1e-5);
-        assert!((breath_at(0.5, min) - 1.0).abs() < 1e-5);
-        // Symmetric about the midpoint, and never outside the range.
-        assert!((breath_at(0.25, min) - breath_at(0.75, min)).abs() < 1e-5);
-        for step in 0..=100 {
-            let value = breath_at(step as f32 / 100.0, min);
-            assert!(
-                (min..=1.0).contains(&value),
-                "breath left its range at step {step}: {value}"
-            );
+    fn running_dots_breathe_with_reduced_motion_on_and_off() {
+        for reduce_motion in [false, true] {
+            let theme = resolved_theme(reduce_motion);
+            let half = Duration::from_millis(u64::from(theme.motion.breathe.period) / 2);
+            for status in [SessionStatus::Working, SessionStatus::Subagents] {
+                let dim = breathing_for(Duration::ZERO).dot_opacity(&theme, status);
+                let bright = breathing_for(half).dot_opacity(&theme, status);
+                assert!((dim - theme.motion.breathe.floor).abs() < 1e-6);
+                assert!((bright - 1.0).abs() < 1e-6);
+                assert!(
+                    dim < bright,
+                    "reduced motion {reduce_motion}: not breathing"
+                );
+            }
         }
     }
 
     #[test]
-    fn the_breath_eases_rather_than_ramping() {
-        // A triangle wave would put the quarter-cycle value exactly halfway
-        // between the two ends; a cosine's ease means it is exactly there only
-        // at the quarter point but *slower* near the turns — so the first
-        // eighth covers less ground than the second.
-        let min = 0.45;
-        let first_eighth = breath_at(0.125, min) - breath_at(0.0, min);
-        let second_eighth = breath_at(0.25, min) - breath_at(0.125, min);
-        assert!(
-            first_eighth < second_eighth,
-            "expected an eased start, got {first_eighth} then {second_eighth}"
-        );
+    fn reduced_motion_breathes_on_the_gentler_curve() {
+        let normal = resolved_theme(false);
+        let reduced = resolved_theme(true);
+        let at = |theme: &Theme| {
+            breathing_for(Duration::ZERO).dot_opacity(theme, SessionStatus::Working)
+        };
+        assert!(at(&reduced) > at(&normal));
+        assert!(reduced.motion.breathe.period > normal.motion.breathe.period);
+    }
+
+    #[test]
+    fn settled_dots_are_steady() {
+        let antigravity = breathing_for(Duration::ZERO);
+        for reduce_motion in [false, true] {
+            let theme = resolved_theme(reduce_motion);
+            for status in [
+                SessionStatus::Attention,
+                SessionStatus::Done,
+                SessionStatus::Idle,
+            ] {
+                assert_eq!(antigravity.dot_opacity(&theme, status), 1.0);
+            }
+        }
     }
 
     // -- the animation clock -----------------------------------------------

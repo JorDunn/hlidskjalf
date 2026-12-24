@@ -41,7 +41,7 @@
 //! (emitted by `contrib/claude-code/statusline.sh` — see `modules::claude`'s
 //! schema section) and sit on the Claude Code module's state as one
 //! account-wide [`crate::modules::claude::Usage`] snapshot, which `main.rs`
-//! hands [`view`] by value. Two [`saola_theme::style::progress::bar`]
+//! hands [`view`] by value. Two [`midgard::style::progress::bar`]
 //! gauges render it — the theme's existing progress primitive, terracotta
 //! fill on the ink track, nothing invented here.
 //!
@@ -71,9 +71,9 @@
 use chrono::{DateTime, Local, Utc};
 use iced::widget::{column, container, progress_bar, row, rule, text, Space};
 use iced::{Element, Fill};
-use saola_theme::convert::ColorExt;
-use saola_theme::style::container::SessionStatus;
-use saola_theme::{style, Surface, Theme};
+use midgard::convert::ColorExt;
+use midgard::style::container::SessionStatus;
+use midgard::{style, Chrome, Theme};
 
 use crate::modules::claude::{Usage, UsageTarget, UsageWindow};
 
@@ -278,7 +278,7 @@ pub fn view<'a>(
     }
 
     container(column(lines))
-        .style(style::container::popover(theme))
+        .style(style::container::popover(theme, Chrome::Shell))
         .padding(theme.sizes.popover_padding)
         .width(Fill)
         .height(Fill)
@@ -303,18 +303,20 @@ fn is_stale(usage: &Usage, now_epoch: i64) -> bool {
 }
 
 /// One window's gauge line: the window's name quietly on the left, the
-/// theme's progress bar filling the middle (terracotta on the ink track —
-/// `style::progress::bar`, the existing primitive), and the percentage
+/// theme's progress bar filling the middle (`interaction.active` on
+/// `fill.track` — `style::progress::bar`, the existing primitive), and the
+/// percentage
 /// with its absolute reset time on the right. The bar's girth is
-/// `dash_height` — the same 16 px vocabulary as the dots above it, closed
-/// into a pill by the style's own `radii.pill`.
+/// `dash_height` — the same 16 px vocabulary as the dots above it, its ends
+/// shaped by the theme's `radius.control` (round in Classic, square in
+/// Index).
 fn gauge_row<'a>(
     theme: &Theme,
     label: &'static str,
     window: UsageWindow,
     now: DateTime<Local>,
 ) -> Element<'a, crate::Message> {
-    let text_size = theme.typography.size.bar;
+    let text_size = theme.typography.roles.bar.size;
 
     let caption = match reset_local(window.resets_at) {
         Some(reset) => format!("{:.0}% · {}", window.used_pct, format_reset(reset, now)),
@@ -327,13 +329,13 @@ fn gauge_row<'a>(
         row![
             text(label)
                 .size(text_size)
-                .color(theme.on_ink.secondary.into_iced()),
+                .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
             progress_bar(0.0..=100.0, window.used_pct as f32)
                 .girth(theme.sizes.dash_height)
-                .style(style::progress::bar(theme, Surface::Ink)),
+                .style(style::progress::bar(theme, Chrome::Shell)),
             text(caption)
                 .size(text_size)
-                .color(theme.on_ink.primary.into_iced()),
+                .color(theme.ground(Chrome::Shell).text.primary.into_iced()),
         ]
         .spacing(theme.sizes.bar_icon_gap)
         .align_y(iced::Center),
@@ -370,8 +372,8 @@ fn format_reset(reset: DateTime<Local>, now: DateTime<Local>) -> String {
 fn quiet_line<'a>(theme: &Theme, label: &'static str) -> Element<'a, crate::Message> {
     container(
         text(label)
-            .size(theme.typography.size.bar)
-            .color(theme.on_ink.secondary.into_iced()),
+            .size(theme.typography.roles.bar.size)
+            .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
     )
     .height(theme.sizes.list_row)
     .align_y(iced::Center)
@@ -385,12 +387,12 @@ fn header<'a>(theme: &Theme) -> Element<'a, crate::Message> {
     container(
         row![
             text("Claude Code")
-                .size(theme.typography.size.bar)
-                .color(theme.on_ink.primary.into_iced()),
+                .size(theme.typography.roles.bar.size)
+                .color(theme.ground(Chrome::Shell).text.primary.into_iced()),
             Space::new().width(Fill),
             text("tokens in / out")
-                .size(theme.typography.size.bar)
-                .color(theme.on_ink.secondary.into_iced()),
+                .size(theme.typography.roles.bar.size)
+                .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
         ]
         .align_y(iced::Center),
     )
@@ -406,7 +408,7 @@ fn header<'a>(theme: &Theme) -> Element<'a, crate::Message> {
 /// data" in the numbers column instead — the row itself always renders, so
 /// the popover's list always matches the bar's dots one for one.
 fn session_row<'a>(theme: &Theme, session: &'a SessionUsage) -> Element<'a, crate::Message> {
-    let text_size = theme.typography.size.bar;
+    let text_size = theme.typography.roles.bar.size;
 
     let mut annotation = status_label(session.target.status).to_string();
     if let Some(model) = session
@@ -427,11 +429,11 @@ fn session_row<'a>(theme: &Theme, session: &'a SessionUsage) -> Element<'a, crat
             format_tokens(usage.output_tokens),
         ))
         .size(text_size)
-        .color(theme.on_ink.primary.into_iced())
+        .color(theme.ground(Chrome::Shell).text.primary.into_iced())
         .into(),
         None => text("no usage data")
             .size(text_size)
-            .color(theme.on_ink.secondary.into_iced())
+            .color(theme.ground(Chrome::Shell).text.secondary.into_iced())
             .into(),
     };
 
@@ -442,15 +444,16 @@ fn session_row<'a>(theme: &Theme, session: &'a SessionUsage) -> Element<'a, crat
                 .height(theme.sizes.dash_height)
                 .style(style::container::status_dot(
                     theme,
+                    Chrome::Shell,
                     session.target.status,
                     1.0,
                 )),
             text(short_id(&session.target.id))
                 .size(text_size)
-                .color(theme.on_ink.primary.into_iced()),
+                .color(theme.ground(Chrome::Shell).text.primary.into_iced()),
             text(annotation)
                 .size(text_size)
-                .color(theme.on_ink.secondary.into_iced()),
+                .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
             Space::new().width(Fill),
             numbers,
         ]
@@ -466,7 +469,7 @@ fn session_row<'a>(theme: &Theme, session: &'a SessionUsage) -> Element<'a, crat
 /// with the cache volume called out separately (it dominates the raw input
 /// number and deserves to be seen as what it is).
 fn totals_row<'a>(theme: &Theme, sessions: &[SessionUsage]) -> Element<'a, crate::Message> {
-    let text_size = theme.typography.size.bar;
+    let text_size = theme.typography.roles.bar.size;
 
     let mut input = 0u64;
     let mut output = 0u64;
@@ -481,10 +484,10 @@ fn totals_row<'a>(theme: &Theme, sessions: &[SessionUsage]) -> Element<'a, crate
         row![
             text("Total")
                 .size(text_size)
-                .color(theme.on_ink.primary.into_iced()),
+                .color(theme.ground(Chrome::Shell).text.primary.into_iced()),
             text(format!("{} cached", format_tokens(cached)))
                 .size(text_size)
-                .color(theme.on_ink.secondary.into_iced()),
+                .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
             Space::new().width(Fill),
             text(format!(
                 "{} / {}",
@@ -492,7 +495,7 @@ fn totals_row<'a>(theme: &Theme, sessions: &[SessionUsage]) -> Element<'a, crate
                 format_tokens(output)
             ))
             .size(text_size)
-            .color(theme.on_ink.primary.into_iced()),
+            .color(theme.ground(Chrome::Shell).text.primary.into_iced()),
         ]
         .spacing(theme.sizes.bar_icon_gap)
         .align_y(iced::Center),
@@ -504,9 +507,9 @@ fn totals_row<'a>(theme: &Theme, sessions: &[SessionUsage]) -> Element<'a, crate
 
 /// A divider — identical to `tray_menu::separator` (the same flagged
 /// `island_gap` reservation; promoting a dedicated token is that module's
-/// already-recorded `saola-theme` candidate, not a new one here).
+/// already-recorded `libmidgard` candidate, not a new one here).
 fn separator<'a>(theme: &Theme) -> Element<'a, crate::Message> {
-    container(rule::horizontal(1.0).style(style::rule::rest(theme, Surface::Ink)))
+    container(rule::horizontal(1.0).style(style::rule::rest(theme, Chrome::Shell)))
         .padding(iced::padding::vertical(theme.sizes.island_gap / 2.0))
         .width(Fill)
         .into()
@@ -520,7 +523,7 @@ fn short_id(id: &str) -> &str {
 }
 
 /// The human word for each dot — the theme's own enum, spelled out.
-/// Exhaustive on purpose: a sixth status added to saola-theme becomes a
+/// Exhaustive on purpose: a sixth status added to libmidgard becomes a
 /// compile error here, same as `modules::claude::breathes`.
 fn status_label(status: SessionStatus) -> &'static str {
     match status {
@@ -572,20 +575,20 @@ mod tests {
 
     #[test]
     fn height_is_positive_and_derived_from_tokens() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         assert!(height(&theme) > 0.0);
     }
 
     #[test]
     fn view_renders_without_panicking_while_loading() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let state = ClaudeUsageState::opening();
         let _: Element<'_, crate::Message> = view(&theme, &state, None);
     }
 
     #[test]
     fn view_renders_without_panicking_with_rows() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let mut state = ClaudeUsageState::opening();
         state.set_loaded(vec![
             SessionUsage {
@@ -756,7 +759,7 @@ mod tests {
     #[test]
     fn gauge_rows_render_without_panicking() {
         use chrono::TimeZone;
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let now = Local.with_ymd_and_hms(2026, 8, 1, 10, 30, 0).unwrap();
         let window = UsageWindow {
             used_pct: 23.5,

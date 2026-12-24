@@ -10,7 +10,7 @@
   stroke-linejoin="round"
 >
   <!-- The ring: a circle (center 12,12 radius 8) with a 60 degree gap left
-       open at the top for the "focused column" break, per style guide §8. -->
+       open at the top for the "focused column" break, per style guide §9. -->
   <path d="M16 5.072A8 8 0 1 1 8 5.072" />
   <!-- The dot marking the break, filled (not stroked) so it reads as a solid
        point rather than a small ring of its own. -->

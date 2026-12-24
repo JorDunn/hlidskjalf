@@ -1,4 +1,5 @@
-//! The Saola mark: the horns glyph (style guide §8), rendered bare — no pill
+//! The Saola mark: the woven Mannaz rune by default (style guide §9, "The
+//! mark"), rendered bare — no pill
 //! behind it, ivory at rest — as the first occupant of the bar's left
 //! region (previously an empty `Space::new()` placeholder in `main.rs`).
 //!
@@ -27,14 +28,14 @@
 //! This turned out to be that next module. `Message` is no longer empty:
 //! [`Message::Pressed`] fires when the glyph is clicked, and `Mark` now
 //! carries a second field (`launcher: Option<String>`, resolved from
-//! `panel.toml`'s `launcher` directive — see `crate::config::read_launcher`)
+//! `config.toml`'s `launcher` directive — see `crate::config::read_launcher`)
 //! alongside `source`. The doc comment above is left in place rather than
 //! rewritten away: it is the accurate history of *why* the empty-enum
 //! wiring shape existed in the first place, and this section is the
 //! predicted "next module" arriving.
 //!
 //! `view` only builds an `iced::widget::button` around the glyph when
-//! `launcher` is `Some(..)` (`launcher = "none"` in `panel.toml`, or a
+//! `launcher` is `Some(..)` (`launcher = "none"` in `config.toml`, or a
 //! genuinely absent config, resolve to `None` — see `PanelConfig::launcher`'s
 //! doc comment for why absence itself still defaults to `Some("fuzzel")`,
 //! so `None` only ever means an explicit opt-out). This isn't just
@@ -63,16 +64,19 @@
 //! Stage 8 handoff): this icon, like the rest of `src/icons.rs`, is embedded
 //! panel-locally for now. The launcher, greeter, and lock screen will all
 //! need the same mark asset eventually, at which point it (and the other
-//! Lucide assets) belong in `saola-theme` or a dedicated `saola-icons`
+//! Lucide assets) belong in `libmidgard` or a dedicated `saola-icons`
 //! crate — moving them there later is a mechanical import swap, not a
 //! redesign, so this stage doesn't attempt it speculatively.
 //!
 //! # Stage 14: the mark becomes configurable
 //!
-//! `mark = "builtin:horns" | "builtin:notch" | "file:…" | "none"` in
-//! `panel.toml` (see `crate::config::MarkSource`) picks which glyph this
+//! `mark = "builtin:mannaz" | "builtin:mannaz-plain" | "builtin:horns" |
+//! "builtin:notch" | "file:…" | "none"` in
+//! `config.toml` (see `crate::config::MarkSource`) picks which glyph this
 //! module draws — the state struct went from a zero-field unit struct to
-//! one field (`source`) to hold that choice. `BuiltinHorns`/`BuiltinNotch`
+//! one field (`source`) to hold that choice. The two Mannaz marks are
+//! libmidgard's own (`midgard::icon`), drawn at the theme's
+//! `geometry.stroke.icon`. `BuiltinHorns`/`BuiltinNotch`
 //! still route through `crate::icons`' embedded-asset machinery exactly as
 //! before; `File` is the first thing in this crate to build an
 //! `iced::widget::svg::Handle` from a *runtime* path
@@ -84,8 +88,9 @@
 
 use iced::widget::{button, container, svg, Space};
 use iced::{Center, Element, Fill, Subscription};
-use saola_theme::convert::ColorExt;
-use saola_theme::{style, Surface, Theme};
+use midgard::convert::ColorExt;
+use midgard::theme::PADDINGS;
+use midgard::{style, Chrome, Theme};
 
 use crate::config::{MarkSource, PanelStyle, DEFAULT_LAUNCHER};
 use crate::icons::{self, Icon};
@@ -106,7 +111,7 @@ pub enum Message {
 }
 
 /// Mark module state: which glyph (if any) to draw, resolved at
-/// construction from `panel.toml`'s `mark` directive
+/// construction from `config.toml`'s `mark` directive
 /// (`crate::config::PanelConfig::mark`), plus which command (if any) a
 /// click on it should spawn, resolved from the `launcher` directive
 /// (`crate::config::PanelConfig::launcher`) — neither changes for the life
@@ -129,7 +134,7 @@ pub struct Mark {
 
 impl Default for Mark {
     /// The pre-Stage-14 hardcoded behavior, with today's default launcher
-    /// (`fuzzel`) layered on top: the built-in horns mark, clickable.
+    /// (`fuzzel`) layered on top: the built-in Mannaz mark, clickable.
     fn default() -> Self {
         Self::new(MarkSource::default(), Some(DEFAULT_LAUNCHER.to_string()))
     }
@@ -141,8 +146,8 @@ impl Mark {
     }
 
     /// Renders the configured mark bare: no pill, no background treatment
-    /// at all (style guide §6, "bare-icon menu" — icons directly on the
-    /// surface), tinted ivory (`on_ink.primary`, full emphasis) since the
+    /// at all (style guide §8, "bare-icon menu" — icons directly on the
+    /// surface), tinted ivory (`text.primary`, full emphasis) since the
     /// mark itself has no on/off or live state to distinguish with
     /// terracotta — the one rule only applies to controls that *have* an
     /// active state.
@@ -165,7 +170,7 @@ impl Mark {
     /// something this module can validate ahead of time.
     /// Whether this module would draw anything right now — the presence
     /// question `Panel::island_view` asks before spending an island pill on
-    /// a module. `mark = "none"` in `panel.toml` is the one absent case; every
+    /// a module. `mark = "none"` in `config.toml` is the one absent case; every
     /// other source always draws.
     pub fn is_present(&self) -> bool {
         !matches!(self.source, MarkSource::None)
@@ -184,17 +189,24 @@ impl Mark {
     /// Like `clock::Clock::view`, this takes the panel style because the
     /// mark's *surface treatment* legitimately differs per style (the
     /// amended layout seam — see `Panel::island_view`'s doc comment): on
-    /// the ledger bar the button *is* the visible affordance (a
-    /// pill-shaped hit area revealed on hover), while on islands the
-    /// module already sits inside a solid ink circle drawn by
-    /// `Panel::island_pill`, so the button instead fills that circle —
-    /// making the whole circle the launcher's hit target and letting the
-    /// hover tint wash the circle itself rather than drawing a second,
-    /// wider pill inside (or overflowing) it.
+    /// the ledger bar the button *is* the visible affordance (a hit area
+    /// shaped by `radius.control`, revealed on hover), while on islands the
+    /// module already sits inside a solid square target drawn by
+    /// `Panel::island_pill`, so the button instead fills that target —
+    /// making all of it the launcher's hit target and letting the hover tint
+    /// wash the island itself rather than drawing a second, wider shape
+    /// inside (or overflowing) it. `radius.control` closes the target into a
+    /// circle in Classic and leaves it square in Index.
     pub fn view(&self, theme: &Theme, style: PanelStyle) -> Element<'_, Message> {
-        let color = theme.on_ink.primary.into_iced();
+        let color = theme.ground(Chrome::Shell).text.primary.into_iced();
         let size = theme.sizes.icon_bar;
         let glyph: Element<'_, Message> = match &self.source {
+            MarkSource::BuiltinMannaz => {
+                midgard::icon(theme, midgard::Icon::MarkMannaz, size, color).into()
+            }
+            MarkSource::BuiltinMannazPlain => {
+                midgard::icon(theme, midgard::Icon::MarkMannazPlain, size, color).into()
+            }
             MarkSource::BuiltinHorns => icons::icon(Icon::MarkHorns, size, color).into(),
             MarkSource::BuiltinNotch => icons::icon(Icon::MarkNotch, size, color).into(),
             MarkSource::File(path) => svg(svg::Handle::from_path(path))
@@ -227,7 +239,7 @@ impl Mark {
         // button's geometry (see `view`'s doc comment):
         //
         // - Ledger: the hit area is sized like the clock's ledger pill —
-        //   same `panel_pill_clock` height, same half-height horizontal
+        //   same `panel_pill_clock` height, same `pill_button` side
         //   padding (see `clock::Clock::ledger_pill`) — because a bare
         //   15px glyph directly on the bar is a fiddly click target. The
         //   inner `container` + `Fill`/`Center` is how a fixed-size svg
@@ -235,20 +247,20 @@ impl Mark {
         //   unlike `text`, has no `align_y` of its own).
         //
         // - Islands: `Fill` both ways, so the button stretches to
-        //   whatever `Panel::island_pill` pinned the mark's ink circle
-        //   at — the hover fill (at `radii.pill`, closing to the same
-        //   circle) then paints exactly over the circle's own ink, and a
-        //   click anywhere on the circle launches. Sizing here would be
-        //   wrong twice over: the module can't know the circle's width
-        //   (that's layout), and a fixed-width button wider than the
-        //   circle would overflow it.
+        //   whatever `Panel::island_pill` pinned the mark's square target
+        //   at — the hover fill (at `radius.control`, so the same shape as
+        //   the island: a circle in Classic, a square in Index) then paints
+        //   exactly over the island, and a click anywhere on it launches.
+        //   Sizing here would be wrong twice over: the module can't know the
+        //   target's width (that's layout), and a fixed-width button wider
+        //   than the target would overflow it.
         match &self.launcher {
             Some(_) => {
-                let bare = style::button::bare(theme, Surface::Ink);
+                let bare = style::button::bare(theme, Chrome::Shell);
                 match style {
                     PanelStyle::Ledger => button(container(glyph).height(Fill).align_y(Center))
                         .height(theme.sizes.panel_pill_clock)
-                        .padding([0.0, theme.sizes.panel_pill_clock / 2.0])
+                        .padding([0.0, PADDINGS.pill_button[1]])
                         .style(bare)
                         .on_press(Message::Pressed)
                         .into(),

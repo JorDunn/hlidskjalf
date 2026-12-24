@@ -21,7 +21,7 @@
 #   emit.sh ended          # SessionEnd
 #
 # Seven statuses on the wire now, though only six are session-status
-# semaphore dots (see saola-theme's SAOLA-STYLE-GUIDE.md, "Session status
+# semaphore dots (see libmidgard's MIDGARD-STYLE-GUIDE.md, "The session
 # semaphore"):
 #   working | subagent | subagent-done | attention | done | idle | ended
 #

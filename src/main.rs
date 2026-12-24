@@ -1,12 +1,13 @@
 //! saola-panel — the Saola desktop's status bar.
 //!
-//! One **floating ink pill** — not an edge-to-edge strip. The layer-shell
+//! One **floating bar** — not an edge-to-edge strip. The layer-shell
 //! surface still anchors to three edges (so it stretches with the output),
 //! but it carries margins: `sizes.panel_margin_ledger` at the sides and
 //! `sizes.panel_margin_ledger_top` at the anchored edge, which is what lifts
-//! the bar clear of the screen and lets `style::container::bar_pill` round
-//! its ends at `radii.pill`. It anchors to the top edge by default (or the
-//! bottom edge with `panel.toml`'s `edge = "bottom"` — see "Stage 14" below),
+//! the bar clear of the screen and lets `style::container::bar_pill` shape
+//! its ends with the theme's `radius.control`. It anchors to the top edge by default
+//! (or the
+//! bottom edge with `config.toml`'s `edge = "bottom"` — see "Stage 14" below),
 //! reserving an exclusive zone so tiled windows sit beside it. Stage 3 lays
 //! the bar out ledger-style — left / center
 //! (clock) / right — per the Architecture section of `PLAN.md`; Stages 4-5
@@ -14,9 +15,10 @@
 //! the mark to the left region, Stage 9 adds the media pill beside it, and
 //! Stage 10 puts the volume pill at the head of the right region.
 //!
-//! The bar is a shell surface and is therefore **always ink** — see the
-//! design rules in CLAUDE.md. Every color and size below comes from
-//! `saola_theme::tokens`; the panel hardcodes none.
+//! The bar is a shell surface, so it draws on the live Midgard theme's shell
+//! ground (`Chrome::Shell`): which colors and shapes that means is the theme's
+//! decision, and it can change while the panel runs. Every color and size
+//! below comes from `midgard`; the panel hardcodes none.
 //!
 //! # Stage 13: one daemon, many surfaces
 //!
@@ -42,12 +44,10 @@
 //! `--bottom` is gone. `main` now loads [`config::PanelConfig`] once, before
 //! the daemon even starts, and reads `edge`/`height` off it to build the
 //! same `Anchor`/`LayerShellSettings` this stage 13 built from a CLI flag —
-//! `edge = "bottom"` in `panel.toml` is the only way to flip the bar now (see
-//! `config`'s module doc comment for the full resilience story: an absent
+//! `edge = "bottom"` in the `[panel]` table of `config.toml` is the only way to
+//! flip the bar now (see `config`'s module doc comment for the full resilience story: an absent
 //! or malformed config degrades to exactly today's hardcoded layout, never
-//! a crash). `[colors]` overrides are applied to the boot `Theme`'s
-//! palette *before* that `Theme` is handed to iced at all, and the module
-//! lists (`left`/`center`/`right`) replace the hardcoded regions in
+//! a crash). The module lists (`left`/`center`/`right`) replace the hardcoded regions in
 //! `Panel::bar_view` via `Panel::module_view`'s name → view mapping.
 //!
 //! This stage also fixes the `.default_font(..)` / `.settings(..)` ordering
@@ -58,8 +58,8 @@
 //!
 //! # Stage 15: two layouts, one seam
 //!
-//! `style = "islands"` in `panel.toml` swaps the single ledger bar for the
-//! spec's default panel style: **three** free-standing solid-ink pill
+//! `style = "islands"` in `config.toml` swaps the single ledger bar for the
+//! spec's default panel style: **three** free-standing solid
 //! clusters floating over the wallpaper — since 2026-08-01 all drawn on
 //! **one** full-width layer-shell surface, the islands strip, as stacked
 //! layers ([`Panel::islands_view`]; see [`IslandKind`] for why the
@@ -88,7 +88,7 @@
 //!   space swallows and why that's acceptable.
 //! * **The app-wide background is transparent** (see [`Panel::style`]), which
 //!   is what lets the wallpaper show between the islands — and, incidentally,
-//!   what finally makes the *ledger* bar's rounded ends visible.
+//!   what lets a theme's corner radius show on the *ledger* bar.
 //!
 //! # Stage 16: the panel becomes clickable
 //!
@@ -118,14 +118,13 @@
 //!   of why the three surfaces became one strip (see [`IslandKind`]).
 
 mod config;
-mod config_watch;
 mod icons;
 mod modules;
 mod popover;
 mod popovers;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::sync::Arc;
 
 use iced::alignment::Horizontal;
 use iced::widget::{button, container, mouse_area, row, stack, Space};
@@ -135,6 +134,9 @@ use iced_layershell::build_pattern::daemon;
 use iced_layershell::reexport::{Anchor, KeyboardInteractivity, Layer};
 use iced_layershell::settings::{LayerShellSettings, Settings, StartMode};
 use iced_layershell::to_layer_message;
+use midgard::live::AppearanceEvent;
+use midgard::theme::PADDINGS;
+use midgard::{style, to_iced_theme, Chrome, Theme};
 use modules::antigravity::Antigravity;
 use modules::battery::Battery;
 use modules::claude::ClaudeCode;
@@ -148,7 +150,6 @@ use modules::tray::Tray;
 use modules::volume::Volume;
 use modules::window_title::WindowTitle;
 use popover::{PopoverKind, PopoverManager};
-use saola_theme::{style, to_iced_theme, Surface, Theme};
 
 fn main() -> iced_layershell::Result {
     // Loaded here, before iced's event loop exists at all — see `config`'s
@@ -156,22 +157,19 @@ fn main() -> iced_layershell::Result {
     // file → today's hardcoded layout, never a crash). Command-line flags
     // (`--ledger`/`--islands`, `--top`/`--bottom`, `--config-dir`) then
     // override the file — a testing convenience, so switching modes doesn't
-    // require editing `panel.toml` (see `config::CliOverrides`). The flags
+    // require editing `config.toml` (see `config::CliOverrides`). The flags
     // are parsed into a value of their own (rather than applied and
-    // forgotten) because the config is no longer read exactly once:
-    // `config_watch` re-reads `panel.toml` whenever it changes on disk, and
-    // the reload arm in `Panel::update` needs the boot flags in hand to
-    // keep them winning over the file on every reload, not just the first
-    // read.
+    // forgotten) because the settings can change while the panel runs, and
+    // the reload arm in `Panel::update` needs the boot flags in hand to keep
+    // them winning over the file on every reload, not just the first read.
     //
-    // The *path* is resolved exactly once, here, and threaded to both of
-    // its consumers — the boot load below and the `config_watch`
-    // subscription (via `Panel`) — so the loader and the watcher cannot
-    // disagree about which file is the config. `--config-dir` heads the
-    // resolution chain (then `$SAOLA_CONFIG_DIR`, then XDG — see
-    // `config::PanelConfig::resolve_path`), which is why the flags must be
-    // parsed *before* the load, unlike the style/edge overrides applied
-    // after it: this flag decides where the config is, not what's in it.
+    // The *file* is chosen exactly once, by the `ConfigFile` below, and
+    // `Panel` gets that same value for its live-reload subscription — so the
+    // first read and the watcher cannot disagree about which file it is.
+    // `--config-dir` replaces the Midgard config folder, which is why the
+    // flags must be parsed *before* the load, unlike the style/edge overrides
+    // applied after it: this flag decides where the config is, not what's in
+    // it.
     let cli = config::CliOverrides::parse(std::env::args().skip(1));
 
     // `--help` wins over everything: print the flag reference and exit
@@ -182,19 +180,29 @@ fn main() -> iced_layershell::Result {
         return Ok(());
     }
 
-    let config_path = config::PanelConfig::resolve_path(cli.config_dir.as_deref());
-    let mut config = config::PanelConfig::load(config_path.as_deref());
+    if let Some(warning) = config::leftover_file_warning(cli.config_dir.as_deref()) {
+        eprintln!("{warning}");
+    }
+    let config_file = config::ConfigFile::open(cli.config_dir.as_deref());
+    for line in config_file.startup_report() {
+        eprintln!("{line}");
+    }
+    let mut config = config_file.settings().config.clone();
     cli.apply(&mut config);
 
-    // A separate Theme instance just for the values `main` needs before the
+    // The theme, read here for the values `main` needs before the
     // application starts (bar height, default font) — `Panel` gets its own
     // clone below rather than a borrow, which keeps the `Panel::new` boot
-    // closure simple (see the `daemon(..)` call). `[colors]` overrides are
-    // applied here, via `config::build_theme` (built-in palette + overrides,
-    // then `Theme::with_palette` re-derives the on-surface roles) — both
-    // `main`'s own use of `theme` and the clone `Panel` gets afterward see
-    // the override applied exactly once.
-    let theme = config::build_theme(&config.colors);
+    // closure simple (see the `daemon(..)` call).
+    //
+    // Teaching note (`Arc`): the theme is a shared, read-only value. Cloning
+    // an `Arc<Theme>` copies a pointer and bumps a counter, not the theme, and
+    // `midgard::live` hands every later theme over in the same form, so a
+    // theme change is one pointer swap in `Panel::update`.
+    let theme = midgard::live::initial();
+    if let Some(error) = boot_theme_error() {
+        eprintln!("{}", refused_theme_warning(&error, "using the Index theme"));
+    }
 
     // The one surface `Settings` creates at boot is the whole panel: the
     // ledger bar in ledger style, the islands strip in islands style (see
@@ -209,7 +217,7 @@ fn main() -> iced_layershell::Result {
     // (cheap to compute once and stash), so there is nothing to gain by
     // deferring this past the point where `theme` stops being directly
     // available in `main`.
-    let default_font = saola_theme::convert::ui_font(&theme);
+    let default_font = midgard::convert::ui_font(&theme);
 
     // iced_layershell 0.19's build-pattern API: free functions for boot /
     // update / view (mirroring `iced::daemon`), then builder methods. The
@@ -227,7 +235,7 @@ fn main() -> iced_layershell::Result {
     // handoff for the exact trait shapes), and a closure is what lets
     // `config`/`theme` (read from the environment/filesystem here in
     // `main`, where doing so is straightforward) reach `Panel::new` without
-    // `Panel` re-reading `panel.toml` itself on every boot. `namespace`,
+    // `Panel` re-reading `config.toml` itself on every boot. `namespace`,
     // `update`, `subscription` and every `Settings` field besides
     // `default_font` are unchanged from Stage 13.
     //
@@ -245,14 +253,14 @@ fn main() -> iced_layershell::Result {
     // starts, without needing a "have I spawned them yet?" flag on `Panel`
     // or a first-frame hook. See `Panel::spawn_boot_surfaces`.
     daemon(
-        // `cli` and `config_path` ride along as clones so the reload arm
+        // `cli` and `config_file` ride along as clones so the reload arm
         // can re-apply the boot flags and the watcher can follow the
-        // resolved path — see the comment where they were derived above.
+        // same file — see the comment where they were derived above.
         move || {
             Panel::new(
                 config.clone(),
                 cli.clone(),
-                config_path.clone(),
+                config_file.clone(),
                 theme.clone(),
             )
             .boot()
@@ -280,7 +288,7 @@ fn main() -> iced_layershell::Result {
         // `Font::default()` by the `..Default::default()` in that later
         // literal. Setting the field here, in the literal that actually
         // survives, is what makes the bar render in the Saola UI font
-        // (`saola_theme::convert::ui_font`) rather than iced's default.
+        // (`midgard::convert::ui_font`) rather than iced's default.
         default_font,
         layer_settings: LayerShellSettings {
             anchor: initial.anchor,
@@ -311,8 +319,29 @@ fn main() -> iced_layershell::Result {
     .run()
 }
 
+/// Why the selected theme was refused at boot, if it was.
+///
+/// `midgard::live::initial` falls back to Index without saying why, and the
+/// watcher does not repeat an error that was already there when it started, so
+/// without this a broken theme file would be silent until its next save. The
+/// second look skips the settings portal: it decides light or dark, not
+/// whether a file can be read, and it is the only slow part.
+fn boot_theme_error() -> Option<midgard::theme::ThemeError> {
+    let options = midgard::live::WatchOptions {
+        portal: false,
+        ..Default::default()
+    };
+    midgard::live::current(&options).error
+}
+
+/// The stderr line for a theme that could not be loaded, in the shape the
+/// `config.toml` warnings have: what is wrong, then what the panel does.
+fn refused_theme_warning(error: &midgard::theme::ThemeError, outcome: &str) -> String {
+    format!("saola-panel: the selected theme cannot be used ({error}) — {outcome}")
+}
+
 /// The geometry of one layer-shell surface: everything the wlr-layer-shell
-/// protocol needs to place it, derived from tokens and `panel.toml` alone.
+/// protocol needs to place it, derived from tokens and `config.toml` alone.
 ///
 /// This exists because the same numbers are needed in two places that cannot
 /// share a code path: `main` fills an [`LayerShellSettings`] for the surface
@@ -405,7 +434,7 @@ impl SurfaceGeometry {
     ///
     /// # The popover's anchor math (Stage 16, corrected)
     ///
-    /// Spec §6 places a popover "72px from the screen top, 26px from the
+    /// Spec §8 places a popover "72px from the screen top, 26px from the
     /// relevant edge". Both numbers are anchor margins on a surface anchored
     /// to two edges — the panel's edge and the right-hand side — and the
     /// question that decides how the first one is realized is:
@@ -425,7 +454,7 @@ impl SurfaceGeometry {
     ///
     /// The strip is read back from the panel's own [`SurfaceGeometry`]
     /// (via [`initial_role`]) rather than re-derived from tokens, so a
-    /// `height` knob in `panel.toml` moves the popover with the panel, and
+    /// `height` knob in `config.toml` moves the popover with the panel, and
     /// the gap is clamped at 0 so no configuration can make the popover
     /// climb back over its trigger.
     ///
@@ -443,8 +472,8 @@ impl SurfaceGeometry {
     /// (20) in both styles since the islands margins were matched to the
     /// ledger's — which lines the popover's right edge up with the end of
     /// the panel it hangs from. It also means a user who moves the panel
-    /// with `margin` in `panel.toml` moves the popover with it. (If
-    /// saola-theme ever grows a dedicated `popover_margin` token, this is
+    /// with `margin` in `config.toml` moves the popover with it. (If
+    /// libmidgard ever grows a dedicated `popover_margin` token, this is
     /// the line to change.)
     fn of(role: SurfaceRole, config: &config::PanelConfig, theme: &Theme) -> Self {
         // Popovers share none of the panel surfaces' geometry — different
@@ -531,7 +560,7 @@ impl SurfaceGeometry {
                 // `panel_bar` (48). `config.height` can't be used directly:
                 // it resolves an absent knob to `panel_bar` for *both*
                 // styles. Reading the `Option` here keeps an explicit
-                // `height = 52` in `panel.toml` working while defaulting to
+                // `height = 52` in `config.toml` working while defaulting to
                 // the islands token.
                 config.height.unwrap_or(theme.sizes.panel_pill),
                 // Islands share the ledger bar's insets as of 2026-08-01
@@ -725,7 +754,7 @@ enum Message {
     /// (the shape `ClaudeCode` established) rather than destructured here.
     ///
     /// The module's other variant, `Tick`, comes from its own gated animation
-    /// timer rather than from niri — the opt-in marquee (style guide §5). It
+    /// timer rather than from niri — the opt-in marquee (style guide §6). It
     /// travels the same arm, since "what a message means to the module's
     /// state" is the module's business either way.
     WindowTitle(modules::window_title::Message),
@@ -872,14 +901,19 @@ enum Message {
     /// off on the trigger click; handled by storing the result while that
     /// popover is still the open one.
     ClaudeUsage(popovers::claude_usage::Message),
-    /// Wraps [`config_watch::Message`] — `panel.toml` changed on disk and the
-    /// watcher worker re-parsed it (inotify is the signal; see that module's
-    /// doc comment for the watch-the-directory and debounce mechanics). The
-    /// payload is the whole new [`config::PanelConfig`], parsed off the UI
-    /// thread; the reload arm in `Panel::update` is what re-applies it to
-    /// the running panel — theme palette, config-fed module state, and the
-    /// live layer-shell geometry of the panel surface.
-    Config(config_watch::Message),
+    /// Wraps [`midgard_config::Event`]: the `[panel]` table of `config.toml`
+    /// changed on disk, or the file can no longer be read or followed. New
+    /// settings arrive whole, already parsed off the UI thread (see
+    /// [`config::ConfigFile::subscription`]); `Panel::follow_config` is what
+    /// re-applies them to the running panel — config-fed module state and the
+    /// live layer-shell geometry of the panel surface. It never touches the
+    /// theme.
+    Config(midgard_config::Event<config::PanelSettings>),
+    /// Wraps [`AppearanceEvent`]: the Midgard theme changed (another theme
+    /// was selected, its file was edited, or the system switched between
+    /// light and dark), or the new selection could not be loaded. The only
+    /// message that replaces [`Panel::theme`].
+    Appearance(AppearanceEvent),
     /// A layer-shell surface has finished opening and now has an
     /// `iced::window::Id`. Emitted by `iced::window::open_events()` (see
     /// `Panel::subscription`), which is the **only** way to learn the Id of
@@ -957,14 +991,15 @@ enum SurfaceRole {
 ///
 /// # The three-vs-four deviation (deliberate, flagged)
 ///
-/// Spec §7 inventories the Islands panel as **four** clusters: mark +
-/// window title, clock + column strip, status, and *notifications*. This
-/// build still ships **three**, and that is now a layout decision rather than
-/// a scope one: Phase 4 (2026-09-05) added the notifications *indicator*, and
+/// Spec §7 gives the Islands panel a surface of its own for
+/// *notifications*, beside the mark, window title, clock + column strip and
+/// status. This build has **three** kinds of island, and that is now a layout
+/// decision rather than a scope one: Phase 4 (2026-09-05) added the notifications
+/// *indicator*, and
 /// it rides in [`IslandKind::Right`] as its own pill — pulled out of the
 /// status cluster by `Panel::right_region_split` exactly as the tray and the
 /// two agent modules are, which is all the separation one glyph earns. A
-/// dedicated fourth island would need a `panel.toml` list of its own to say
+/// dedicated fourth island would need a `config.toml` list of its own to say
 /// what goes in it (see the naming note below), and one bell does not justify
 /// that plumbing. Nothing here forecloses it: it would arrive as one more
 /// variant on this enum plus one more layer in `Panel::islands_view` and an
@@ -972,7 +1007,7 @@ enum SurfaceRole {
 ///
 /// The variants are named for **position, not payload**, because that is what
 /// the config actually configures: each one maps 1:1 onto one of
-/// `panel.toml`'s `left` / `center` / `right` module lists (Stage 14), so the
+/// `config.toml`'s `left` / `center` / `right` module lists (Stage 14), so the
 /// island grouping is whatever the user's config says and there is no second
 /// copy of the module lists anywhere in this file. A dedicated notifications
 /// island would come with its own list — which is the one piece of config
@@ -995,14 +1030,14 @@ enum IslandKind {
 /// adds `mark`; Stage 9 adds `media`; Stage 13 adds the `windows` surface
 /// registry.
 struct Panel {
-    /// The Saola theme — the single source of every color and size on the
-    /// bar. `main` applies `panel.toml`'s `[colors]` overrides to a
-    /// `Theme::saola()` before this field is ever populated (see
-    /// `config::ColorOverrides::apply`), so every color read from here
-    /// already reflects the user's config; a live config reload rebuilds it
-    /// the same way (see the `Message::Config` arm in [`Panel::update`]).
-    theme: Theme,
-    /// The parsed `panel.toml` config, loaded at boot (Stage 14) and swapped
+    /// The live Midgard theme — the single source of every color and size on
+    /// the bar. Starts as `midgard::live::initial()` and is replaced whole by
+    /// the `Message::Appearance` arm in [`Panel::update`], nowhere else: a
+    /// `config.toml` reload leaves it alone. Every `view` reads it afresh, so
+    /// the swap is the whole restyle, except for the one module that keeps a
+    /// copy of a theme value ([`WindowTitle::set_theme`]).
+    theme: Arc<Theme>,
+    /// The parsed `config.toml` config, loaded at boot (Stage 14) and swapped
     /// wholesale by a live reload (the `Message::Config` arm). Read
     /// by `Panel::bar_view`/`Panel::module_view` for the module lists;
     /// `theme`/`edge`/`height`/`margin` were already consumed in
@@ -1017,27 +1052,27 @@ struct Panel {
     /// The command-line flags `main` parsed at boot, kept so a live config
     /// reload can re-apply them on top of the freshly read file — `cargo run
     /// -- --islands` must keep meaning Islands across every reload of a
-    /// `panel.toml` that says `style = "ledger"`, the same precedence the boot
+    /// `config.toml` that says `style = "ledger"`, the same precedence the boot
     /// read had. (The flags themselves can't change mid-process: argv is
     /// fixed at exec time, so storing the parsed value is exact, not a
     /// cache that could go stale.)
     cli: config::CliOverrides,
-    /// Where `panel.toml` lives, as `main` resolved it once at boot
-    /// (`config::PanelConfig::resolve_path`: `--config-dir` >
-    /// `$SAOLA_CONFIG_DIR` > the XDG chain). Held only so
-    /// [`Panel::subscription`] can hand it to the `config_watch` worker —
-    /// the boot load already happened in `main` — and `None` (nothing in
-    /// the chain resolved: no flag, no vars, no `$HOME`) means no watch
-    /// subscription at all, the same "no config is possible here"
-    /// environment the loader treats as pure defaults. Stable for the
-    /// process's life for the same argv-and-env-are-fixed reason `cli` is.
-    config_path: Option<PathBuf>,
+    /// The shared `config.toml` as `main` opened it at boot. Held only so
+    /// [`Panel::subscription`] can follow that same file — the boot load
+    /// already happened in `main`. Never replaced: which file is read is
+    /// decided by argv and the environment, and both are fixed for the
+    /// process's life, like `cli`.
+    config_file: config::ConfigFile,
+    /// The warnings the current settings came with, so that a reload reports
+    /// only the ones that are new.
+    config_warnings: Vec<String>,
     /// The clock module's state (currently empty — see `Clock`'s doc
     /// comment for why).
     clock: Clock,
     /// The bar's mark: a static glyph (see `Mark`'s doc comment) whose
-    /// *choice* of glyph — horns, notch, a user file, or none — comes from
-    /// `panel.toml`'s `mark` directive, and whose click-to-launch command
+    /// *choice* of glyph — the woven or the plain Mannaz rune, horns, notch,
+    /// a user file, or none — comes from
+    /// `config.toml`'s `mark` directive, and whose click-to-launch command
     /// comes from the `launcher` directive, both resolved once at
     /// construction time into `Mark::new(config.mark.clone(),
     /// config.launcher.clone())` below.
@@ -1176,23 +1211,24 @@ struct Panel {
 impl Panel {
     /// Boot. `config`/`cli`/`theme` are threaded in from `main`'s closure
     /// (see the `daemon(move || Panel::new(..), ..)` call) rather than each
-    /// re-derived here, so `panel.toml` is read exactly once per *boot* —
+    /// re-derived here, so `config.toml` is read exactly once per *boot* —
     /// `main` already needed `config`/`theme` before this point to size the
     /// layer-shell surface, and re-parsing the file a second time here
     /// would risk observing a different config if it changed between the
     /// two reads (unlikely in practice, since both happen within the same
-    /// boot, but needless). Later reads are deliberate: the `config_watch`
-    /// worker re-parses the file each time it changes on disk, and the
-    /// `Message::Config` arm below applies the result.
+    /// boot, but needless). Later reads are deliberate: `config_file` is
+    /// followed from [`Panel::subscription`], and the `Message::Config` arm
+    /// below applies what it reports.
     fn new(
         config: config::PanelConfig,
         cli: config::CliOverrides,
-        config_path: Option<PathBuf>,
-        theme: Theme,
+        config_file: config::ConfigFile,
+        theme: Arc<Theme>,
     ) -> Self {
         Self {
             cli,
-            config_path,
+            config_warnings: config_file.settings().warnings.clone(),
+            config_file,
             mark: Mark::new(config.mark.clone(), config.launcher.clone()),
             launcher_child: None,
             clock: Clock,
@@ -1607,12 +1643,14 @@ impl Panel {
                 self.popovers.closed(id);
                 Task::none()
             }
-            // `panel.toml` changed on disk: the watcher already read and
-            // parsed it (see `config_watch`); this arm's job is to make the
-            // running panel *match* the new config — the live counterpart of
-            // everything `main` + `Panel::new` derived from the boot read.
-            Message::Config(config_watch::Message::Reloaded(new_config)) => {
-                self.reload_config(new_config)
+            // `config.toml` changed on disk: the watcher already read and
+            // parsed it, so what is left is to make the running panel *match*
+            // the new settings — the live counterpart of everything `main` +
+            // `Panel::new` derived from the boot read.
+            Message::Config(event) => self.follow_config(event),
+            Message::Appearance(event) => {
+                self.follow_theme(event);
+                Task::none()
             }
             // The mark was clicked. Only ever reaches here when
             // `self.mark`'s configured launcher is `Some(..)` — `Mark::view`
@@ -1674,7 +1712,7 @@ impl Panel {
                 // whitespace-separated token is the program,
                 // everything after is its arguments verbatim. It cannot run
                 // `sh -c "…"` semantics (pipes, quoted arguments containing
-                // spaces, `$HOME` expansion, …); `panel.toml`'s `launcher`
+                // spaces, `$HOME` expansion, …); `config.toml`'s `launcher`
                 // directive is documented as a plain argv list for exactly
                 // this reason. Good enough for `"fuzzel"` or `"wofi --show
                 // drun"`; a user who needs a shell pipeline can always point
@@ -1762,18 +1800,68 @@ impl Panel {
         }
     }
 
-    /// Make the running panel match a freshly reloaded `panel.toml` — the
+    /// Take a new live theme, or report why the selected one was refused and
+    /// keep the current one (the same rule as a `config.toml` that doesn't
+    /// parse).
+    ///
+    /// No surface has to be touched: the layer-shell geometry depends on
+    /// `theme.sizes` only, which libmidgard fixes for every theme. That also
+    /// means an open popover stays open and restyles in place.
+    ///
+    /// The watcher may repeat the theme the panel already has once after
+    /// start-up, so this has to be (and is) harmless to run twice.
+    fn follow_theme(&mut self, event: AppearanceEvent) {
+        match event {
+            AppearanceEvent::Changed(theme) => {
+                self.window_title.set_theme(&theme);
+                self.theme = theme;
+            }
+            AppearanceEvent::Rejected { error, .. } => {
+                eprintln!(
+                    "{}",
+                    refused_theme_warning(&error, "keeping the current theme")
+                );
+            }
+        }
+    }
+
+    /// Take new settings, or report why the file was refused and keep the
+    /// current ones: a typo in the middle of an edit must not reset the bar.
+    fn follow_config(
+        &mut self,
+        event: midgard_config::Event<config::PanelSettings>,
+    ) -> Task<Message> {
+        match event {
+            midgard_config::Event::Changed(settings) => {
+                for line in config::new_warnings(&self.config_warnings, &settings.warnings) {
+                    eprintln!("{line}");
+                }
+                self.config_warnings = settings.warnings;
+                self.reload_config(settings.config)
+            }
+            midgard_config::Event::Error(error) => {
+                eprintln!(
+                    "{}",
+                    config::refused_file_warning(&error, "keeping the current settings")
+                );
+                Task::none()
+            }
+            // The library may add kinds of events later (`non_exhaustive`).
+            _ => Task::none(),
+        }
+    }
+
+    /// Make the running panel match a freshly reloaded `config.toml` — the
     /// live counterpart of everything `main` + [`Panel::new`] derived from
     /// the boot read, in the same order.
     ///
     /// # What has to be re-derived, and what doesn't (teaching note)
     ///
-    /// Most of the panel reads `self.config`/`self.theme` **live, on every
-    /// frame** — the module lists in `bar_view`/`islands_view`, every color
-    /// and size in every `view` — so for those, swapping the two fields *is*
-    /// the reload; the next render simply reads the new values. Only three
-    /// kinds of state were **copied out of** the config at boot and would
-    /// otherwise keep the old values:
+    /// Most of the panel reads `self.config` **live, on every frame** — the
+    /// module lists in `bar_view`/`islands_view`, say — so for those,
+    /// swapping the field *is* the reload; the next render simply reads the
+    /// new values. Only three kinds of state were **copied out of** the config
+    /// at boot and would otherwise keep the old values:
     ///
     /// 1. **Config-fed module state** — the mark's glyph/launcher, the
     ///    window title's knobs, the claude row's brand icon, each handed to
@@ -1798,42 +1886,36 @@ impl Panel {
     ///    when the geometry actually changed) is simpler and more honest
     ///    than teaching every popover to migrate; reopening is one click.
     ///
-    /// The theme is rebuilt **via `config::build_theme`**, not by mutating
-    /// `self.theme`: `build_theme` starts from a fresh `Palette::default()`
-    /// every time, so applying a new config's overrides onto the already-
-    /// overridden palette could never *revert* a color the user deleted from
-    /// `[colors]`.
+    /// The theme is not on that list, and is deliberately not touched here:
+    /// it follows `midgard::live`, not `config.toml` (see
+    /// [`Self::follow_theme`]).
     ///
     /// CLI flags are re-applied first — `self.cli` outranks the file on
     /// every read, not just the boot one (see that field's doc comment).
     fn reload_config(&mut self, mut new_config: config::PanelConfig) -> Task<Message> {
         self.cli.apply(&mut new_config);
-        // The watcher reloads on any change to the file, including edits
-        // that resolve to the identical config (whitespace, comments, a
-        // knob rewritten to its default). Nothing below is *unsafe* to run
-        // then, but skipping keeps a no-op save from resetting an in-flight
-        // marquee sweep or dismissing an open popover.
+        // Not every event changes the config: the edit may only have added or
+        // removed a warning, or changed a knob that a CLI flag overrides.
+        // Nothing below is *unsafe* to run then, but skipping keeps a no-op
+        // save from resetting an in-flight marquee sweep or dismissing an
+        // open popover.
         if new_config == self.config {
             return Task::none();
         }
 
-        let theme = config::build_theme(&new_config.colors);
-
         self.mark = Mark::new(new_config.mark.clone(), new_config.launcher.clone());
-        self.window_title
-            .set_config(new_config.window_title, &theme);
+        self.window_title.set_config(new_config.window_title);
         self.claude_code.set_icon(new_config.claude_icon);
 
         let old_role = initial_role(&self.config);
         let new_role = initial_role(&new_config);
         let old_geometry = SurfaceGeometry::of(old_role, &self.config, &self.theme);
-        let new_geometry = SurfaceGeometry::of(new_role, &new_config, &theme);
+        let new_geometry = SurfaceGeometry::of(new_role, &new_config, &self.theme);
 
-        self.theme = theme;
         self.config = new_config;
 
         if new_geometry == old_geometry && new_role == old_role {
-            // A content-only change (module lists, mark, colors, …): the
+            // A content-only change (module lists, mark, …): the
             // next render picks it up from the swapped fields, and the
             // surface itself is exactly where it should be.
             return Task::none();
@@ -2016,19 +2098,18 @@ impl Panel {
         }
     }
 
-    /// Bridge the Saola theme to iced's built-in theme type so unstyled or
-    /// third-party widgets still land inside the Saola palette. Widgets we
-    /// style ourselves use the `saola_theme::style` helpers instead and
+    /// Bridge the Midgard theme to iced's built-in theme type so unstyled or
+    /// third-party widgets still land inside its palette. Widgets we
+    /// style ourselves use the `midgard::style` helpers instead and
     /// never read this.
     ///
     /// Takes a `window::Id` since the daemon conversion (Stage 13) because a
     /// daemon can theme its surfaces differently. The panel deliberately
-    /// doesn't: every Saola surface reads the same palette, and the bar's
-    /// "always ink" rule (CLAUDE.md) is expressed through
-    /// `style::container::bar_pill`, not through swapping themes. Hence
-    /// the ignored parameter rather than a lookup in `self.windows`.
+    /// doesn't: the bar and its popovers are all shell surfaces, so they all
+    /// read the theme's shell ground. Hence the ignored parameter rather than
+    /// a lookup in `self.windows`.
     fn theme(&self, _id: window::Id) -> iced::Theme {
-        to_iced_theme(&self.theme)
+        to_iced_theme(&self.theme, Chrome::Shell)
     }
 
     /// The app-wide surface appearance: what the renderer clears a surface
@@ -2036,19 +2117,18 @@ impl Panel {
     ///
     /// **The background is transparent, in both layout styles.** This is
     /// load-bearing for Islands — an island surface spans the whole output
-    /// and only the scrim pill inside it should be visible, so everything
-    /// around that pill has to be nothing at all rather than a wall of ink.
+    /// and only the islands inside it should be visible, so everything around
+    /// them has to be nothing at all rather than a wall of color.
     ///
     /// It also fixes a ledger-mode bug shipped by the Stage 14.5 pass, which
     /// this stage caught by screenshot: iced's default `Appearance` clears to
     /// the theme's background colour (`to_iced_theme` maps that to
-    /// `palette.ink`), so the *whole* bar surface was painted solid ink and
-    /// `style::container::bar_pill`'s `radii.pill` rounding was drawn ink on
-    /// ink — invisible. The floating bar was rendering as a square-cornered
-    /// slab, contradicting both CLAUDE.md's "everything is a pill" rule and
-    /// the mockup Stage 14.5 measured the geometry from. Clearing to
-    /// transparent lets the wallpaper reach the four corners the pill's
-    /// radius carves out, which is what makes it read as a pill at all.
+    /// the shell ground's `surface.base`), so the *whole* bar surface was
+    /// painted in the bar's own color and the corners that
+    /// `style::container::bar_pill` cuts with `radius.control` were invisible
+    /// against it. Clearing to transparent lets the wallpaper reach whatever
+    /// the radius carves out: rounded ends in Classic, nothing in Index, whose
+    /// bar is square.
     ///
     /// Teaching note on the signature: `.style(..)` is the one builder hook
     /// that is *not* per-surface — `Fn(&State, &Theme) -> Appearance`, no
@@ -2110,7 +2190,7 @@ impl Panel {
             }),
             self.columns.subscription().map(Message::Columns),
             // `Subscription::none()` in every default configuration: this one
-            // is the opt-in marquee's animation timer (style guide §5), gated
+            // is the opt-in marquee's animation timer (style guide §6), gated
             // exactly like `claude_code`'s breath below — it exists only while
             // `overflow = "marquee"` is configured *and* the title on screen
             // actually overflows. See `WindowTitle::subscription`.
@@ -2155,18 +2235,15 @@ impl Panel {
             self.notifications
                 .subscription()
                 .map(Message::Notifications),
-            // `panel.toml` live-reload. Not a module signal either — it feeds
-            // the whole panel, not one field — but a signal all the same:
-            // inotify pushes file-change events, so an untouched config
-            // costs nothing (see `config_watch`'s doc comment, including
-            // why the debounce sleep is gated, not standing). Watches the
-            // path `main` resolved once at boot; an environment where no
-            // config path resolves at all gets no watcher, the same shape
-            // as the tray-menu arm below.
-            match &self.config_path {
-                Some(path) => config_watch::subscription(path).map(Message::Config),
-                None => Subscription::none(),
-            },
+            // `config.toml` live-reload. Not a module signal either — it feeds
+            // the whole panel, not one field — but a signal all the same: the
+            // kernel pushes file-change events, so an untouched config costs
+            // nothing.
+            self.config_file.subscription().map(Message::Config),
+            // The live theme: file changes and the system light/dark switch,
+            // watched on a thread of libmidgard's own. Asleep until one of
+            // them happens, like the config above.
+            midgard::live::subscription().map(Message::Appearance),
             window::open_events().map(Message::SurfaceOpened),
             window::close_events().map(Message::SurfaceClosed),
             // Stage 16's two dismissal signals (Escape, and a surface losing
@@ -2254,9 +2331,9 @@ impl Panel {
 
     /// The ledger bar's quick-settings trigger: the status cluster wrapped
     /// in a `bare`-styled button with the same geometry as the mark's
-    /// (`mark::Mark::view` — `panel_pill_clock` tall, half-height
-    /// horizontal padding), so hovering the cluster reveals the same
-    /// subtle pill the mark shows. This replaced what used to be an
+    /// (`mark::Mark::view` — `panel_pill_clock` tall, the library's
+    /// `pill_button` side padding), so hovering the cluster reveals the same
+    /// subtle fill the mark shows. This replaced what used to be an
     /// invisible `mouse_area` (a `popover_trigger` helper, since removed:
     /// both layouts' triggers are buttons now — Jordan, 2026-08-01: the
     /// cluster was clickable but nothing told you so). The islands
@@ -2307,8 +2384,8 @@ impl Panel {
             container(cluster).height(Fill).align_y(iced::Center),
         )
         .height(t.sizes.panel_pill_clock)
-        .padding([0.0, t.sizes.panel_pill_clock / 2.0])
-        .style(style::button::bare(t, Surface::Ink))
+        .padding([0.0, PADDINGS.pill_button[1]])
+        .style(style::button::bare(t, Chrome::Shell))
         .on_press(Message::Popover(popover::Message::Triggered(
             PopoverKind::QuickSettings,
         )))
@@ -2373,8 +2450,8 @@ impl Panel {
                 .align_y(iced::Center),
         )
         .height(t.sizes.panel_pill_clock)
-        .padding([0.0, t.sizes.panel_pill_clock / 2.0])
-        .style(style::button::bare(t, Surface::Ink))
+        .padding([0.0, PADDINGS.pill_button[1]])
+        .style(style::button::bare(t, Chrome::Shell))
         .on_press(Message::Popover(popover::Message::Triggered(
             PopoverKind::ClaudeUsage,
         )))
@@ -2393,14 +2470,14 @@ impl Panel {
             .align_y(iced::Center);
         container(
             button(content)
-                .padding([0.0, t.sizes.panel_pill / 2.0])
+                .padding([0.0, PADDINGS.pill_button[1]])
                 .height(Fill)
-                .style(style::button::bare(t, Surface::Ink))
+                .style(style::button::bare(t, Chrome::Shell))
                 .on_press(Message::Popover(popover::Message::Triggered(
                     PopoverKind::ClaudeUsage,
                 ))),
         )
-        .style(style::container::bar_pill(t))
+        .style(style::container::bar_pill(t, Chrome::Shell))
         .height(Fill)
         .into()
     }
@@ -2419,8 +2496,8 @@ impl Panel {
                 .align_y(iced::Center),
         )
         .height(t.sizes.panel_pill_clock)
-        .padding([0.0, t.sizes.panel_pill_clock / 2.0])
-        .style(style::button::bare(t, Surface::Ink))
+        .padding([0.0, PADDINGS.pill_button[1]])
+        .style(style::button::bare(t, Chrome::Shell))
         .on_press(Message::Popover(popover::Message::Triggered(
             PopoverKind::AntigravityUsage,
         )))
@@ -2438,14 +2515,14 @@ impl Panel {
             .align_y(iced::Center);
         container(
             button(content)
-                .padding([0.0, t.sizes.panel_pill / 2.0])
+                .padding([0.0, PADDINGS.pill_button[1]])
                 .height(Fill)
-                .style(style::button::bare(t, Surface::Ink))
+                .style(style::button::bare(t, Chrome::Shell))
                 .on_press(Message::Popover(popover::Message::Triggered(
                     PopoverKind::AntigravityUsage,
                 ))),
         )
-        .style(style::container::bar_pill(t))
+        .style(style::container::bar_pill(t, Chrome::Shell))
         .height(Fill)
         .into()
     }
@@ -2499,7 +2576,7 @@ impl Panel {
     fn notifications_island_pill(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let content = container(self.module_view(config::ModuleName::Notifications))
-            .padding([0.0, t.sizes.panel_pill / 2.0])
+            .padding([0.0, PADDINGS.pill_button[1]])
             .height(Fill)
             .align_y(iced::Center);
         container(
@@ -2512,7 +2589,7 @@ impl Panel {
                     modules::notifications::Message::ToggleDnd,
                 )),
         )
-        .style(style::container::bar_pill(t))
+        .style(style::container::bar_pill(t, Chrome::Shell))
         .height(Fill)
         .into()
     }
@@ -2536,8 +2613,9 @@ impl Panel {
             // Mark and clock pass more than the theme: their *surface
             // treatments* are style-dependent (the clock: solid ivory pill
             // on the ledger bar, bare ivory text on an island; the mark:
-            // pill-shaped hover hit area on the bar, a button filling its
-            // island circle), so both are handed `config.style` as well. A
+            // clock-sized hover hit area on the bar, a button filling its
+            // island square target), so both are handed `config.style` as
+            // well. A
             // deliberate, narrow exception to the layout seam — see
             // `island_view`'s doc comment. `media` used to be the third
             // (its muted-fill pill on the bar vs. a bare island button) —
@@ -2728,31 +2806,19 @@ impl Panel {
             .align_y(iced::Center),
         )
         // The bar is a floating pill, not a flush strip: `bar_pill` is solid
-        // ink at `radii.pill`, and `main`'s layer-shell margins are what
+        // ink at `radius.control`, and `main`'s layer-shell margins are what
         // inset the surface from the screen edges (see there).
-        .style(style::container::bar_pill(t))
-        // Horizontal padding = half the height *difference* between the
-        // bar and `panel_pill_clock`, not the bar's full rounded-end
-        // radius (half its height), because both ends now lead with a
-        // pill-shaped hit area of exactly that height — the mark's button
-        // on the left (`mark::Mark::view`), the status cluster's
-        // quick-settings button on the right (`status_cluster_trigger`) —
-        // and a smaller pill can tuck *into* a bigger pill's rounded end
-        // concentrically: inset by half the height difference, the two
-        // caps share a centre and the gap between their curves is that
-        // same half-difference all the way around — exactly the 8px those
-        // hit pills already get above and below them (Jordan, 2026-08-01:
-        // the old full-radius inset read as extra dead space outside the
-        // mark's hit area). The full radius would be needed again only for
-        // *square*-cornered content right at the bar's end; everything
-        // this bar can lead with is either pill-shaped (the hit-area
-        // buttons themselves) or small enough (a bare 15px glyph, centred)
-        // to clear the semicircle at this inset with room to spare.
-        // `config.height(t)`
-        // rather than the `panel_bar` token so the inset tracks the real
-        // geometry when `panel.toml` sets a custom `height` (the two agree
-        // at the default). This is *not* `config.margin` any more: that
-        // knob became the surface's inset from the screen edge (`main`),
+        .style(style::container::bar_pill(t, Chrome::Shell))
+        // Horizontal padding = half the height difference between the bar
+        // and `panel_pill_clock`. Both ends lead with a hit area of that
+        // height (the mark's button on the left, the status cluster's on the
+        // right), so this gives it the same 8px at the end as it has above
+        // and below, whatever shape the theme draws (Jordan, 2026-08-01: a
+        // larger inset read as dead space outside the mark's hit area).
+        // `config.height(t)` rather than the `panel_bar` token so the inset
+        // tracks the real geometry when `config.toml` sets a custom `height`
+        // (the two agree at the default). This is *not* `config.margin`:
+        // that knob is the surface's inset from the screen edge (`main`),
         // not padding inside the bar.
         .padding([
             0.0,
@@ -2796,7 +2862,7 @@ impl Panel {
     /// # Pill grouping (listing 2a)
     ///
     /// The concept draws the left and centre clusters as one pill *per
-    /// module* — mark circle beside the window-title text, clock pill
+    /// module* — the mark's target beside the window-title text, clock pill
     /// beside the column-strip pill — because each is its own control. The
     /// right cluster is the exception: spec §7 names it "status" as a
     /// *unit*, and it is one pill acting as the single quick-settings
@@ -2834,8 +2900,8 @@ impl Panel {
     /// the island's ink would be a surface nested in a surface, and in
     /// this centre island the sole solid ivory element is the niri-columns
     /// strip's focused dash). `modules::mark`'s launcher button is a
-    /// pill-shaped hover hit area on the ledger bar but a `Fill`-sized
-    /// button on islands, stretching to the ink circle `island_pill` pins
+    /// clock-sized hover hit area on the ledger bar but a `Fill`-sized
+    /// button on islands, stretching to the square target `island_pill` pins
     /// around it (see `Mark::view`'s doc comment). `Panel::module_view`
     /// passes `config.style` into those two arms; every other module's
     /// `view` — `modules::media` included, since it retired its own
@@ -2864,7 +2930,7 @@ impl Panel {
         // same order. There is deliberately no second copy of the default
         // grouping here: `mark; mpris` / `clock; niri-columns` /
         // `volume; network; battery; claude` are `PanelConfig::default`'s
-        // lists (Stage 14) and a user's `panel.toml` moves modules between
+        // lists (Stage 14) and a user's `config.toml` moves modules between
         // islands exactly as it moves them between ledger regions.
         let (modules, align) = match kind {
             IslandKind::Left => (&self.config.left, Horizontal::Left),
@@ -2932,7 +2998,7 @@ impl Panel {
             // and carries the pill's content padding. The order matters:
             // iced paints a container's background first and its content
             // on top, so the button's hover fill (`fill_subtle` at
-            // `radii.pill`, the exact same rounded rect) lands *above* the
+            // `radius.control`, the exact same rounded rect) lands *above* the
             // ink and tints the whole pill on hover. Wrapping the ink pill
             // in the button instead would paint the hover fill underneath
             // the ink, where it could never be seen. Nesting the cluster's
@@ -2974,14 +3040,14 @@ impl Panel {
                     pills.push(
                         container(
                             button(cluster)
-                                .padding([0.0, t.sizes.panel_pill / 2.0])
+                                .padding([0.0, PADDINGS.pill_button[1]])
                                 .height(Fill)
-                                .style(style::button::bare(t, Surface::Ink))
+                                .style(style::button::bare(t, Chrome::Shell))
                                 .on_press(Message::Popover(popover::Message::Triggered(
                                     PopoverKind::QuickSettings,
                                 ))),
                         )
-                        .style(style::container::bar_pill(t))
+                        .style(style::container::bar_pill(t, Chrome::Shell))
                         .height(Fill)
                         .into(),
                     );
@@ -3018,20 +3084,19 @@ impl Panel {
     /// One free-standing island pill around one module's view.
     ///
     /// The ink pill: `container::bar_pill` — the same solid ink at
-    /// `radii.pill` the ledger bar wears (Jordan, 2026-08-01: the islands
+    /// `radius.control` the ledger bar wears (Jordan, 2026-08-01: the islands
     /// match the ledger panel; the translucent scrim treatment is retired
     /// for the resting panel and kept for overlay states only — recorded in
-    /// the style guide's scrims section). Zero local styling. Horizontal
-    /// padding is half the pill's height for the same reason as the ledger
-    /// bar's: that *is* the radius the rounded ends actually curve at (iced
-    /// clamps `radii.pill`'s 999 to half the height), so it is the closest
-    /// content can sit without being sliced by the curve.
+    /// the style guide's scrims section). Zero local styling. The corner
+    /// radius is the theme's `radius.control`, which is fully round in
+    /// Classic and square in Index, so the side padding does not follow the
+    /// curve: it is the library's `pill_button` padding in every theme.
     ///
-    /// The mark is the one differently-shaped pill: the concept draws it as
-    /// a *circle* (a launcher button, not a readout), so instead of hugging
-    /// its content plus padding it is pinned to `panel_pill` wide — equal to
-    /// the pill height, which `radii.pill` then closes into a circle, the
-    /// same width-equals-height trick the strip's rest dashes use. In
+    /// The mark is the one differently-shaped pill: it is a launcher button,
+    /// not a readout, so instead of hugging its content plus padding it is
+    /// pinned to `panel_pill` wide — equal to the pill height. That makes a
+    /// square target, which `radius.control` closes into a circle where the
+    /// theme's controls are round. In
     /// islands style the module's own view is a `Fill`-sized bare button
     /// (see `Mark::view`), so the whole of this circle is the launcher's
     /// hit target and its hover tint paints exactly over the circle's ink
@@ -3040,7 +3105,7 @@ impl Panel {
     fn island_pill(&self, name: config::ModuleName) -> Element<'_, Message> {
         let t = &self.theme;
         let pill = container(self.module_view(name))
-            .style(style::container::bar_pill(t))
+            .style(style::container::bar_pill(t, Chrome::Shell))
             .height(Fill)
             .align_y(iced::Center);
         match name {
@@ -3054,7 +3119,7 @@ impl Panel {
             // media is now a status-cluster glyph, rendered through
             // `island_view`'s Right arm rather than through this per-module
             // pill at all (see `modules::media`'s doc comment).
-            _ => pill.padding([0.0, t.sizes.panel_pill / 2.0]).into(),
+            _ => pill.padding([0.0, PADDINGS.pill_button[1]]).into(),
         }
     }
 }
@@ -3101,7 +3166,7 @@ fn fetch_claude_usage(targets: Vec<modules::claude::UsageTarget>) -> Task<Messag
 }
 
 /// Tests for the surface registry — the only genuinely new logic Stage 13
-/// introduces. They construct a real `Panel` (cheap: `Theme::saola()` is
+/// introduces. They construct a real `Panel` (cheap: the built-in theme is
 /// plain data and every module's `default()` is an empty snapshot, so nothing
 /// here touches Wayland, D-Bus, or pulse) and drive `Panel::update` with the
 /// same messages the runtime would send, which is what makes them a test of
@@ -3109,8 +3174,15 @@ fn fetch_claude_usage(targets: Vec<modules::claude::UsageTarget>) -> Task<Messag
 #[cfg(test)]
 mod tests {
     use super::*;
+    use midgard::theme::{Mode, ResolveOptions, ThemeError, ThemeFile, INDEX_TOML};
 
-    /// `Panel::new` with the given config, no CLI flags, no config path,
+    /// A config file that isn't there: the folder doesn't exist, and nothing
+    /// is watched until a subscription runs.
+    fn no_config_file() -> config::ConfigFile {
+        config::ConfigFile::open(Some(std::path::Path::new("/nonexistent/saola-panel-test")))
+    }
+
+    /// `Panel::new` with the given config, no CLI flags, no config file,
     /// and the default theme — the constructor every test here goes
     /// through, so the reload stage's extra parameters (runtime concerns
     /// most tests don't exercise) are spelled out exactly once.
@@ -3118,13 +3190,13 @@ mod tests {
         Panel::new(
             config,
             config::CliOverrides::default(),
-            None,
-            Theme::saola(),
+            no_config_file(),
+            Arc::new(Theme::default()),
         )
     }
 
     /// The default config + default theme, exactly what an unconfigured
-    /// `panel.toml` boots into — the fixture every test in this module
+    /// `config.toml` boots into — the fixture every test in this module
     /// builds a `Panel` from, so a config-parsing bug can't silently change
     /// what these surface-registry tests are exercising.
     fn test_panel() -> Panel {
@@ -3256,7 +3328,7 @@ mod tests {
         }
     }
 
-    /// The default `panel.toml` (no file at all) must render the same three
+    /// The default `config.toml` (no file at all) must render the same three
     /// regions the bar always has — proof that `Panel::region`/`bar_view`
     /// actually consult `self.config` rather than a leftover hardcoded
     /// list.
@@ -3418,7 +3490,7 @@ mod tests {
     }
 
     /// An island whose module list is explicitly empty (`left = []` in
-    /// `panel.toml`) renders nothing rather than an empty scrim pill.
+    /// `config.toml`) renders nothing rather than an empty scrim pill.
     #[test]
     fn an_island_with_no_modules_renders_nothing() {
         let config = config::PanelConfig {
@@ -3440,7 +3512,7 @@ mod tests {
     /// three-surface layout needed). See `SurfaceGeometry::of`.
     #[test]
     fn island_geometry_matches_the_ledger_insets() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let config = islands_config();
         let side = theme.sizes.panel_margin_ledger as i32;
         let edge_margin = theme.sizes.panel_margin_ledger_top as i32;
@@ -3462,7 +3534,7 @@ mod tests {
     /// surfaces the compositor never sent a click to.
     #[test]
     fn the_islands_strip_takes_pointer_events() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let geometry = SurfaceGeometry::of(SurfaceRole::Islands, &islands_config(), &theme);
         assert!(
             !geometry.events_transparent,
@@ -3477,7 +3549,7 @@ mod tests {
     /// 0 with a negative-margin re-level; one surface needs none of that.)
     #[test]
     fn the_islands_strip_reserves_an_exclusive_zone() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let geometry = SurfaceGeometry::of(SurfaceRole::Islands, &islands_config(), &theme);
         assert_eq!(
             geometry.exclusive_zone,
@@ -3494,7 +3566,7 @@ mod tests {
     /// point of the 2026-08-01 change.
     #[test]
     fn panel_surfaces_reserve_a_bottom_gap_equal_to_the_top_margin() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
 
         let bar = SurfaceGeometry::of(SurfaceRole::Bar, &config::PanelConfig::default(), &theme);
         let islands = SurfaceGeometry::of(SurfaceRole::Islands, &islands_config(), &theme);
@@ -3515,7 +3587,7 @@ mod tests {
     /// height + one edge margin (the bottom gap).
     #[test]
     fn the_ledger_bar_geometry_uses_the_ledger_tokens() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let geometry =
             SurfaceGeometry::of(SurfaceRole::Bar, &config::PanelConfig::default(), &theme);
 
@@ -3540,7 +3612,7 @@ mod tests {
     /// margin carries the inset — in both styles.
     #[test]
     fn the_bottom_edge_flips_anchors_and_margins_in_both_styles() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
 
         for (style, role) in [
             (config::PanelStyle::Ledger, SurfaceRole::Bar),
@@ -3566,7 +3638,7 @@ mod tests {
     /// defaults to `panel_pill` instead of `panel_bar` there).
     #[test]
     fn an_explicit_height_knob_overrides_the_island_pill_height() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let config = config::PanelConfig {
             height: Some(52.0),
             ..islands_config()
@@ -3587,7 +3659,7 @@ mod tests {
     /// rather than "pass this value".
     #[test]
     fn spawn_settings_carry_the_geometry() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let geometry = SurfaceGeometry::of(SurfaceRole::Islands, &islands_config(), &theme);
 
         let settings = geometry.new_layer_shell_settings();
@@ -3616,7 +3688,7 @@ mod tests {
     /// why the original `-1` version broke next to waybar.
     #[test]
     fn popover_geometry_is_the_spec_placement_derived_from_tokens() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let role = SurfaceRole::Popover(PopoverKind::QuickSettings);
 
         for (config, panel_role) in [
@@ -3661,7 +3733,7 @@ mod tests {
     /// the ledger's insets.
     #[test]
     fn the_popover_side_inset_follows_the_panel_it_hangs_from() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let side = |config: &config::PanelConfig| {
             SurfaceGeometry::of(
                 SurfaceRole::Popover(PopoverKind::QuickSettings),
@@ -3683,7 +3755,7 @@ mod tests {
     /// the panel's bottom edge — the same separation tiled windows get.
     #[test]
     fn the_popover_starts_below_the_panel_strip() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
 
         for (config, panel_role) in [
             (config::PanelConfig::default(), SurfaceRole::Bar),
@@ -3707,12 +3779,12 @@ mod tests {
         }
     }
 
-    /// An oversized `height` knob in `panel.toml` can push the panel strip
+    /// An oversized `height` knob in `config.toml` can push the panel strip
     /// past `popover_top`. The gap clamps at 0 — the popover degrades to
     /// touching the panel, never to climbing back over its trigger.
     #[test]
     fn an_oversized_panel_clamps_the_popover_gap_at_zero() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let config = config::PanelConfig {
             // Strip = 90 + 18 > popover_top (72).
             height: Some(90.0),
@@ -3732,7 +3804,7 @@ mod tests {
     /// bottom edge and grows upward.
     #[test]
     fn the_bottom_edge_flips_the_popover_too() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let config = config::PanelConfig {
             edge: config::Edge::Bottom,
             ..config::PanelConfig::default()
@@ -3761,7 +3833,7 @@ mod tests {
     /// `Top`-layer, keyboard-less surface.
     #[test]
     fn popover_spawn_settings_carry_the_layer_and_keyboard_interactivity() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let geometry = SurfaceGeometry::of(
             SurfaceRole::Popover(PopoverKind::QuickSettings),
             &config::PanelConfig::default(),
@@ -3911,7 +3983,7 @@ mod tests {
         vec![popovers::claude_usage::SessionUsage {
             target: modules::claude::UsageTarget {
                 id: "aaaaaaaa-1111".to_string(),
-                status: saola_theme::style::container::SessionStatus::Done,
+                status: midgard::style::container::SessionStatus::Done,
                 transcript: None,
             },
             usage: None,
@@ -4334,7 +4406,45 @@ mod tests {
     /// with the watcher's own message, so these tests pin the routing as
     /// well as `reload_config` itself.
     fn reload(panel: &mut Panel, config: config::PanelConfig) -> Task<Message> {
-        panel.update(Message::Config(config_watch::Message::Reloaded(config)))
+        panel.update(Message::Config(midgard_config::Event::Changed(
+            config::PanelSettings {
+                config,
+                warnings: Vec::new(),
+            },
+        )))
+    }
+
+    /// A broken save keeps the settings the panel has, whatever they are.
+    #[test]
+    fn a_refused_file_keeps_the_running_settings() {
+        let dir = std::env::temp_dir().join(format!("saola-panel-refused-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.toml"), "[panel]\nedge = = 1\n").unwrap();
+        let error = midgard_config::Config::in_dir(&dir)
+            .load::<config::PanelSettings>("panel")
+            .error
+            .expect("a broken file");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let mut panel = panel_with(islands_config());
+        let _ = panel.update(Message::Config(midgard_config::Event::Error(error)));
+        assert_eq!(panel.config, islands_config());
+    }
+
+    /// The panel remembers what it reported, so the next edit compares with
+    /// the latest warnings and not with the ones from boot.
+    #[test]
+    fn a_reload_remembers_the_latest_warnings() {
+        let mut panel = test_panel();
+        for warnings in [vec!["a typo".to_owned()], Vec::new()] {
+            let _ = panel.update(Message::Config(midgard_config::Event::Changed(
+                config::PanelSettings {
+                    config: config::PanelConfig::default(),
+                    warnings: warnings.clone(),
+                },
+            )));
+            assert_eq!(panel.config_warnings, warnings);
+        }
     }
 
     /// The config swaps wholesale, and the state that was *copied out of*
@@ -4362,31 +4472,124 @@ mod tests {
         let _: Element<'_, Message> = panel.bar_view();
     }
 
-    /// A reloaded `[colors]` reaches the running theme — and one *removed*
-    /// from the file reverts to the stock palette, which is why
-    /// `reload_config` rebuilds from `Theme::saola()` rather than mutating
-    /// the current palette (apply only writes `Some` fields).
+    /// A `config.toml` reload leaves the live theme alone, whether the edit
+    /// moves the panel or only changes its content: the theme that arrived
+    /// while the panel ran must not fall back to the one it booted with.
     #[test]
-    fn a_reload_applies_and_reverts_color_overrides() {
+    fn a_reload_keeps_the_live_theme() {
         let mut panel = test_panel();
-        let stock_accent = Theme::saola().palette.accent;
-        let custom = saola_theme::tokens::Color::parse_hex("#123456").unwrap();
+        let live = Arc::new(Theme::classic(Mode::Dark));
+        let _ = panel.update(Message::Appearance(AppearanceEvent::Changed(live.clone())));
 
-        let _ = reload(
-            &mut panel,
+        for config in [
             config::PanelConfig {
-                colors: config::ColorOverrides {
-                    accent: Some(custom),
-                    ..config::ColorOverrides::default()
-                },
+                launcher: None,
                 ..config::PanelConfig::default()
             },
-        );
-        assert_eq!(panel.theme.palette.accent, custom);
-
-        let _ = reload(&mut panel, config::PanelConfig::default());
-        assert_eq!(panel.theme.palette.accent, stock_accent);
+            islands_config(),
+        ] {
+            let _ = reload(&mut panel, config);
+            assert!(Arc::ptr_eq(&panel.theme, &live));
+        }
     }
+
+    // ---- The live theme -------------------------------------------------
+
+    /// `Changed` replaces the theme, and what iced gets for its own widgets
+    /// follows it. Repeating the same theme is harmless.
+    #[test]
+    fn a_changed_theme_replaces_the_current_one() {
+        let mut panel = test_panel();
+        for theme in [
+            Theme::index(Mode::Dark),
+            Theme::classic(Mode::Light),
+            Theme::classic(Mode::Dark),
+            Theme::classic(Mode::Dark),
+            Theme::index(Mode::Light),
+        ] {
+            let _ = panel.update(Message::Appearance(AppearanceEvent::Changed(Arc::new(
+                theme.clone(),
+            ))));
+            assert_eq!(*panel.theme, theme);
+            assert_eq!(
+                panel.theme(window::Id::unique()).palette(),
+                to_iced_theme(&theme, Chrome::Shell).palette(),
+            );
+        }
+    }
+
+    /// The window title keeps its own copy of the marquee timing, so a theme
+    /// change has to reach it too.
+    #[test]
+    fn a_changed_theme_reaches_the_window_title() {
+        let mut panel = panel_with(config::PanelConfig {
+            window_title: config::WindowTitleConfig {
+                overflow: config::TitleOverflow::Marquee,
+                ..Default::default()
+            },
+            ..config::PanelConfig::default()
+        });
+        let file = ThemeFile::from_toml_str(INDEX_TOML).unwrap();
+        let options = ResolveOptions {
+            mode: Mode::Light,
+            reduce_motion: true,
+        };
+        let reduced = Arc::new(Theme::resolve(&file, options).unwrap());
+
+        let _ = panel.update(Message::Appearance(AppearanceEvent::Changed(
+            reduced.clone(),
+        )));
+
+        assert_eq!(
+            panel.window_title,
+            WindowTitle::new(panel.config.window_title, &reduced)
+        );
+    }
+
+    /// A theme change moves nothing: an open popover stays open, on the same
+    /// surface, and restyles where it is.
+    #[test]
+    fn a_changed_theme_leaves_an_open_popover_alone() {
+        let mut panel = test_panel();
+        let _ = panel.update(Message::Popover(popover::Message::Triggered(
+            PopoverKind::QuickSettings,
+        )));
+        let surfaces = panel.windows.clone();
+
+        let _ = panel.update(Message::Appearance(AppearanceEvent::Changed(Arc::new(
+            Theme::classic(Mode::Dark),
+        ))));
+
+        assert!(panel.popovers.is_open(PopoverKind::QuickSettings));
+        assert_eq!(panel.windows, surfaces);
+    }
+
+    /// `Rejected` keeps the theme the panel has.
+    #[test]
+    fn a_rejected_theme_keeps_the_current_one() {
+        let mut panel = test_panel();
+        let live = Arc::new(Theme::classic(Mode::Dark));
+        let _ = panel.update(Message::Appearance(AppearanceEvent::Changed(live.clone())));
+
+        let _ = panel.update(Message::Appearance(AppearanceEvent::Rejected {
+            error: Arc::new(ThemeError::ThemeNotFound { id: "nope".into() }),
+            kept: live.clone(),
+        }));
+
+        assert!(Arc::ptr_eq(&panel.theme, &live));
+    }
+
+    /// ...and the report says what was wrong and what the panel did.
+    #[test]
+    fn a_refused_theme_is_reported_with_its_error() {
+        let error = ThemeError::ThemeNotFound { id: "nope".into() };
+        let warning = refused_theme_warning(&error, "keeping the current theme");
+        assert!(warning.starts_with("saola-panel: "), "{warning}");
+        assert!(warning.contains(&error.to_string()), "{warning}");
+        assert!(warning.contains("keeping the current theme"), "{warning}");
+    }
+
+    // ---- Config reload, continued ---------------------------------------
 
     /// The boot CLI flags keep beating the file on every reload, exactly as
     /// they beat it at boot — a `--islands` session stays Islands however
@@ -4399,8 +4602,8 @@ mod tests {
                 style: Some(config::PanelStyle::Islands),
                 ..config::CliOverrides::default()
             },
-            None,
-            Theme::saola(),
+            no_config_file(),
+            Arc::new(Theme::default()),
         );
 
         let _ = reload(&mut panel, config::PanelConfig::default());

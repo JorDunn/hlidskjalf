@@ -1,10 +1,11 @@
-//! SVG icon infrastructure: Lucide icons at stroke-width 2.75
-//! (`saola_theme::tokens::Sizes::icon_stroke`), embedded at compile time and
-//! tinted at *view* time from theme colors.
+//! SVG icon infrastructure: Lucide icons at stroke-width 2.75, embedded at
+//! compile time and tinted at *view* time from theme colors.
 //!
-//! The style guide (§4 Geometry) requires every icon in the shell to be a
-//! [Lucide](https://lucide.dev) icon at stroke-width 2.75, at every size —
-//! never a size- or state-dependent stroke. Rather than trust every future
+//! The style guide requires every icon in the shell to be a
+//! [Lucide](https://lucide.dev) icon drawn at the theme's
+//! `geometry.stroke.icon`, which differs per theme. These local assets do
+//! not follow it: each has Classic's 2.75, at every size, and never a size-
+//! or state-dependent stroke. Rather than trust every future
 //! call site to remember that, the stroke width is baked into each `.svg`
 //! asset once, at authoring time (see `assets/icons/*.svg`), and the test
 //! module below asserts it stayed that way. It is the *one* sanctioned
@@ -34,16 +35,17 @@
 //! the same icon in two different tints (e.g. ivory at rest vs. terracotta
 //! live) rasterizes and caches each tint independently rather than fighting
 //! over one cached bitmap. Concretely: call sites never set a color inside
-//! an SVG file — they always pass a `theme.on(Surface)....` role (or
-//! `theme.palette.accent`), converted with `saola_theme::convert::ColorExt::
-//! into_iced`, as this module's `color` argument.
+//! an SVG file — they always pass a role of the theme's shell ground
+//! (`theme.ground(Chrome::Shell)`, say `.text.primary` or
+//! `.interaction.active`), converted with
+//! `midgard::convert::ColorExt::into_iced`, as this module's `color` argument.
 
 use iced::widget::svg::{Handle, Style};
 use iced::widget::{svg, Svg};
 use iced::Color;
 
 /// One embedded icon asset. Each variant is one 24×24 Lucide SVG (or, for
-/// the two `Mark*` variants, the Saola mark from style guide §8) living
+/// the two `Mark*` variants, the Saola mark from style guide §9) living
 /// under `assets/icons/`.
 ///
 /// Adding an icon: drop the `.svg` file in `assets/icons/` with
@@ -99,7 +101,7 @@ pub enum Icon {
     Anthropic,
     /// The Claude Code module's alternative bar glyph: Claude Code's own
     /// terminal-window mark, chosen by `claude-icon = "claude-code"` in
-    /// `panel.toml` (see `crate::config::ClaudeIcon`). The second brand
+    /// `config.toml` (see `crate::config::ClaudeIcon`). The second brand
     /// asset, same treatment as [`Anthropic`][Icon::Anthropic] above:
     /// solid-filled, no baked-in brand color, theme-tinted at view time.
     ClaudeCode,
@@ -123,14 +125,15 @@ pub enum Icon {
     /// role) rather than a colored one.
     Bell,
     BellOff,
-    /// The default Saola mark: two splaying strokes ("horns"), style guide §8.
+    /// The "horns" mark: two splaying strokes. Chosen by
+    /// `mark = "builtin:horns"`.
     MarkHorns,
     /// The alternative mark: a broken ring with a dot at the break, style
-    /// guide §8. Chosen by `mark = "builtin:notch"` in `panel.toml`: the config
+    /// guide §9. Chosen by `mark = "builtin:notch"` in `config.toml`: the config
     /// stage delivered on Stage 8's promise, so `crate::config` parses that
     /// string into `MarkSource::BuiltinNotch` and `mark.rs` renders this
-    /// variant for it — `MarkHorns` above stays the default when the setting
-    /// is absent.
+    /// variant for it. The default mark is not here: it is libmidgard's
+    /// `MarkMannaz`.
     MarkNotch,
 }
 
@@ -192,9 +195,9 @@ impl Icon {
 /// `size` is a theme size token, in logical pixels — e.g.
 /// `theme.sizes.icon_bar` (15.0) for the panel bar, `theme.sizes.icon_bare`
 /// for a bare-icon menu — never a literal number (CLAUDE.md: zero hardcoded
-/// sizes). `color` is likewise always a theme role — a `theme.on(Surface)
-/// .primary`/`.secondary`/etc, or `theme.palette.accent` for the terracotta
-/// "live" treatment — converted to `iced::Color` with `saola_theme::convert
+/// sizes). `color` is likewise always a role of the theme's shell ground —
+/// `text.primary`/`.secondary`/etc, or `interaction.active` for the
+/// "live" treatment — converted to `iced::Color` with `midgard::convert
 /// ::ColorExt::into_iced` before it reaches this function.
 ///
 /// See the module doc comment for exactly how `color` ends up as the pixels
@@ -247,8 +250,8 @@ mod tests {
     ];
 
     /// Every embedded asset that still uses a stroke at all — i.e. `ALL`
-    /// minus the [`SOLID`] pair. Style guide §4: "No filled icons except
-    /// play/next/record/stop, which are solid." Stage 9 (the media module)
+    /// minus the [`SOLID`] pair. Style guide §8: "No filled icons except
+    /// play, next, record and stop." Stage 9 (the media module)
     /// resolved the fill-style flag Stage 8 left open by solidifying `Play`:
     /// a filled triangle has no stroke to speak of, so it's exempted from
     /// the stroke-width invariant below rather than pretending it still has
@@ -308,13 +311,13 @@ mod tests {
 
     /// Binding constraint (CLAUDE.md, PLAN.md Stage 8): every embedded
     /// *stroke-based* asset must have `stroke-width="2.75"` baked in at
-    /// authoring time — it has to match `saola_tokens::Sizes::icon_stroke`
-    /// (2.75) at every size the icon is ever drawn at, and nothing at the
-    /// call site enforces that, so this test is what actually guards the
-    /// invariant. The [`SOLID`] assets have no stroke at all and are
+    /// authoring time. That is Classic's `geometry.stroke.icon`; the value
+    /// differs per theme, and these local assets do not follow it. Nothing
+    /// at the call site enforces the width, so this test is what actually
+    /// guards the invariant. The [`SOLID`] assets have no stroke at all and are
     /// deliberately not walked here — see `STROKE_ONLY`'s doc comment.
     #[test]
-    fn every_asset_bakes_in_the_theme_stroke_width() {
+    fn every_asset_bakes_in_classics_stroke_width() {
         for icon in STROKE_ONLY {
             let source = std::str::from_utf8(icon.bytes())
                 .unwrap_or_else(|_| panic!("{icon:?}'s asset is not valid UTF-8"));

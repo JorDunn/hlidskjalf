@@ -1,7 +1,7 @@
 //! Popover infrastructure — **one** floating ink panel, at most, ever.
 //!
-//! Spec §6: a popover is opaque ink at `radii.popover` (30) with the
-//! `shadows.popover` drop shadow, sitting `sizes.popover_top` (72) below the
+//! Spec §8: a popover is opaque ink at `radius.popover` (30) with the
+//! ground's popover elevation, sitting `sizes.popover_top` (72) below the
 //! screen edge the panel is on — realized as a 6 px margin under the panel's
 //! 66 px reservation, see `SurfaceGeometry::of` in `main.rs` — and
 //! `sizes.popover_width` (440) wide. It grows
@@ -62,7 +62,7 @@
 //! above the panel's own `Layer::Top`.
 
 use iced::{keyboard, window, Subscription};
-use saola_theme::Theme;
+use midgard::Theme;
 
 /// Which popover a surface is — the payload of
 /// [`SurfaceRole::Popover`](crate::SurfaceRole::Popover).
@@ -73,8 +73,8 @@ use saola_theme::Theme;
 /// [`PopoverManager::update`] starts firing for real.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PopoverKind {
-    /// The quick-settings panel: spec §7's "Ink, right — 2×2 toggles,
-    /// sliders, media", opened from the bar's status cluster (ledger) or the
+    /// The quick-settings panel (spec §7's "Quick settings" surface), opened
+    /// from the bar's status cluster (ledger) or the
     /// status island (islands). Real content since Stage 17
     /// (`popovers::quick_settings`).
     QuickSettings,
@@ -593,7 +593,7 @@ mod tests {
     /// rather than either function's formula.
     #[test]
     fn every_kinds_height_comes_from_its_content_module() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         assert_eq!(
             PopoverKind::QuickSettings.height(&theme),
             crate::popovers::quick_settings::height(&theme)

@@ -38,7 +38,7 @@
 //! That block carries something Claude Code's transcripts don't — the
 //! model's **context window size** — which is what the per-row gauge draws:
 //! `input + output` against `context_size`, the same
-//! `saola_theme::style::progress::bar` the quota gauges below it use, so
+//! `midgard::style::progress::bar` the quota gauges below it use, so
 //! "how full is this conversation" reads at a glance in the same visual
 //! language as "how much quota is left". **The Claude Code popover has no
 //! equivalent**; this is the one readout where agy is better instrumented.
@@ -97,9 +97,9 @@
 use chrono::{DateTime, Local, Utc};
 use iced::widget::{column, container, progress_bar, row, rule, text, Space};
 use iced::{Element, Fill};
-use saola_theme::convert::ColorExt;
-use saola_theme::style::container::SessionStatus;
-use saola_theme::{style, Surface, Theme};
+use midgard::convert::ColorExt;
+use midgard::style::container::SessionStatus;
+use midgard::{style, Chrome, Theme};
 
 use crate::modules::antigravity::{Antigravity, Tokens, Usage, UsageWindow};
 
@@ -200,7 +200,7 @@ pub fn view<'a>(theme: &Theme, antigravity: &'a Antigravity) -> Element<'a, crat
     }
 
     container(column(lines))
-        .style(style::container::popover(theme))
+        .style(style::container::popover(theme, Chrome::Shell))
         .padding(theme.sizes.popover_padding)
         .width(Fill)
         .height(Fill)
@@ -229,7 +229,7 @@ fn gauge_row<'a>(
     window: UsageWindow,
     now: DateTime<Local>,
 ) -> Element<'a, crate::Message> {
-    let text_size = theme.typography.size.bar;
+    let text_size = theme.typography.roles.bar.size;
 
     let caption = match reset_local(window.resets_at) {
         Some(reset) => format!("{:.0}% · {}", window.used_pct, format_reset(reset, now)),
@@ -242,13 +242,13 @@ fn gauge_row<'a>(
         row![
             text(label)
                 .size(text_size)
-                .color(theme.on_ink.secondary.into_iced()),
+                .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
             progress_bar(0.0..=100.0, window.used_pct as f32)
                 .girth(theme.sizes.dash_height)
-                .style(style::progress::bar(theme, Surface::Ink)),
+                .style(style::progress::bar(theme, Chrome::Shell)),
             text(caption)
                 .size(text_size)
-                .color(theme.on_ink.primary.into_iced()),
+                .color(theme.ground(Chrome::Shell).text.primary.into_iced()),
         ]
         .spacing(theme.sizes.bar_icon_gap)
         .align_y(iced::Center),
@@ -281,8 +281,8 @@ fn format_reset(reset: DateTime<Local>, now: DateTime<Local>) -> String {
 fn quiet_line<'a>(theme: &Theme, label: &'static str) -> Element<'a, crate::Message> {
     container(
         text(label)
-            .size(theme.typography.size.bar)
-            .color(theme.on_ink.secondary.into_iced()),
+            .size(theme.typography.roles.bar.size)
+            .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
     )
     .height(theme.sizes.list_row)
     .align_y(iced::Center)
@@ -299,12 +299,12 @@ fn header<'a>(theme: &Theme) -> Element<'a, crate::Message> {
     container(
         row![
             text("Antigravity")
-                .size(theme.typography.size.bar)
-                .color(theme.on_ink.primary.into_iced()),
+                .size(theme.typography.roles.bar.size)
+                .color(theme.ground(Chrome::Shell).text.primary.into_iced()),
             Space::new().width(Fill),
             text("context · tokens in / out")
-                .size(theme.typography.size.bar)
-                .color(theme.on_ink.secondary.into_iced()),
+                .size(theme.typography.roles.bar.size)
+                .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
         ]
         .align_y(iced::Center),
     )
@@ -337,7 +337,7 @@ fn session_row<'a>(
     status: SessionStatus,
     tokens: Option<Tokens>,
 ) -> Element<'a, crate::Message> {
-    let text_size = theme.typography.size.bar;
+    let text_size = theme.typography.roles.bar.size;
 
     // The gauge, or the plain spacer that stood there before there were any
     // numbers to gauge. Either way this is the row's one flexible element,
@@ -345,7 +345,7 @@ fn session_row<'a>(
     let filler: Element<'a, crate::Message> = match tokens.and_then(context_fill) {
         Some(fill) => progress_bar(0.0..=100.0, fill)
             .girth(theme.sizes.dash_height)
-            .style(style::progress::bar(theme, Surface::Ink))
+            .style(style::progress::bar(theme, Chrome::Shell))
             .into(),
         None => Space::new().width(Fill).into(),
     };
@@ -354,13 +354,18 @@ fn session_row<'a>(
         container(Space::new())
             .width(theme.sizes.dash_height)
             .height(theme.sizes.dash_height)
-            .style(style::container::status_dot(theme, status, 1.0)),
+            .style(style::container::status_dot(
+                theme,
+                Chrome::Shell,
+                status,
+                1.0
+            )),
         text(short_id(&id).to_string())
             .size(text_size)
-            .color(theme.on_ink.primary.into_iced()),
+            .color(theme.ground(Chrome::Shell).text.primary.into_iced()),
         text(status_label(status))
             .size(text_size)
-            .color(theme.on_ink.secondary.into_iced()),
+            .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
         filler,
     ];
 
@@ -372,7 +377,7 @@ fn session_row<'a>(
                 format_tokens(tokens.output)
             ))
             .size(text_size)
-            .color(theme.on_ink.primary.into_iced()),
+            .color(theme.ground(Chrome::Shell).text.primary.into_iced()),
         );
     }
 
@@ -394,7 +399,7 @@ fn session_row<'a>(
 /// compacted can legitimately have *sent* more tokens than the window holds,
 /// and a bar overflowing its track would read as a bug rather than as the
 /// "this session is full" it actually means. Saturating arithmetic on the
-/// sum for the same defensive reason `phase_of` guards its divisor:
+/// sum for the same defensive reason the zero window is checked first:
 /// `u64::MAX`-shaped garbage on the wire should degrade, not panic.
 ///
 /// Pure function of its argument, unit-tested below.
@@ -428,7 +433,7 @@ fn format_tokens(count: u64) -> String {
 
 /// A divider — identical to `claude_usage::separator`.
 fn separator<'a>(theme: &Theme) -> Element<'a, crate::Message> {
-    container(rule::horizontal(1.0).style(style::rule::rest(theme, Surface::Ink)))
+    container(rule::horizontal(1.0).style(style::rule::rest(theme, Chrome::Shell)))
         .padding(iced::padding::vertical(theme.sizes.island_gap / 2.0))
         .width(Fill)
         .into()
@@ -442,7 +447,7 @@ fn short_id(id: &str) -> &str {
 }
 
 /// The human word for each dot — identical to `claude_usage::status_label`.
-/// Exhaustive on purpose: a sixth status added to saola-theme becomes a
+/// Exhaustive on purpose: a sixth status added to libmidgard becomes a
 /// compile error here.
 fn status_label(status: SessionStatus) -> &'static str {
     match status {
@@ -461,13 +466,13 @@ mod tests {
 
     #[test]
     fn height_is_positive() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         assert!(height(&theme) > 0.0);
     }
 
     #[test]
     fn view_renders_without_panicking_with_no_sessions() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let antigravity = Antigravity::default();
         let _: Element<'_, crate::Message> = view(&theme, &antigravity);
     }
@@ -484,7 +489,7 @@ mod tests {
     fn view_renders_without_panicking_with_rows_and_gauges() {
         use crate::modules::antigravity::Sessions;
 
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let mut antigravity = Antigravity::default();
         let mut sessions = Sessions::default();
         sessions.seed("aaaaaaaa-1111", SessionStatus::Working, None);
@@ -510,7 +515,7 @@ mod tests {
     /// token column.
     #[test]
     fn session_rows_render_for_every_status_without_panicking() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         for status in [
             SessionStatus::Working,
             SessionStatus::Subagents,
@@ -619,7 +624,7 @@ mod tests {
     fn view_renders_rows_carrying_tokens_without_panicking() {
         use crate::modules::antigravity::Sessions;
 
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let mut antigravity = Antigravity::default();
         let mut sessions = Sessions::default();
         // `a` gets numbers, `b` never does — a mixed row list is the case
@@ -685,7 +690,7 @@ mod tests {
     #[test]
     fn gauge_rows_render_without_panicking() {
         use chrono::TimeZone;
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let now = Local.with_ymd_and_hms(2026, 8, 1, 10, 30, 0).unwrap();
         let window = UsageWindow {
             used_pct: 23.5,
