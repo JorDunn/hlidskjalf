@@ -2,20 +2,21 @@
 
 The status bar for **Saola**, a Linux desktop environment written in Rust, targeting the
 **niri** Wayland compositor via wlr-layer-shell. Themed entirely from
-[saola-theme](https://github.com/JorDunn/saola-theme) — the one place the Saola look is
+[libmidgard](https://github.com/JorDunn/libmidgard) — the one place the Saola look is
 defined; this panel hardcodes no color or size of its own.
 
-Two layout styles, one renderer: **ledger** (one floating ink pill, left / center /
-right) and **islands** (three separate translucent pill clusters floating over the
-wallpaper). Both read the same `panel.toml` module lists and compose the same per-module
-views — see [Configuring it](#configuring-it).
+Two layout styles, one renderer: **ledger** (one floating bar, left / center / right) and
+**islands** (separate solid clusters floating over the wallpaper). Both read the same
+`panel.toml` module lists and compose the same per-module views — see
+[Configuring it](#configuring-it). Colors and shapes come from the selected
+[theme](#themes).
 
-<!-- screenshot: ledger style — one ink pill top edge, mark+media left,
+<!-- screenshot: ledger style — one floating bar at the top edge, mark+media left,
      clock+niri-column-dashes centered, volume/network/battery/claude/antigravity/tray
-     right, wallpaper visible only outside the pill's rounded ends -->
+     right, wallpaper visible only outside the bar -->
 
-<!-- screenshot: islands style — three separate translucent pill clusters over
-     wallpaper, same module content as ledger, no connecting bar between them -->
+<!-- screenshot: islands style — separate clusters over wallpaper, same module content as
+     ledger, no connecting bar between them -->
 
 ## Running it
 
@@ -28,8 +29,8 @@ cargo run
 There is no `--bottom` flag anymore (Stage 14 replaced it — see
 [Configuring it](#configuring-it)): the panel reads `~/.config/saola/panel.toml` at
 boot, and everything about its layout — style, edge, margin, height, module lists,
-mark, color overrides — comes from that file. Config changes apply **live**: the
-panel watches the file (inotify) and re-applies it on save — no restart needed. A
+mark — comes from that file. Colors and shapes come from the [theme](#themes). Config
+changes apply **live**: the panel watches the file (inotify) and re-applies it on save — no restart needed. A
 save that doesn't parse keeps the running config (with a warning on stderr) rather
 than resetting the bar mid-edit; deleting the file reverts to the defaults. The one
 thing a running panel can't pick up is a config *directory* created after boot —
@@ -100,7 +101,7 @@ typo:
 |---|---|
 | No `panel.toml` at all | Built-in defaults, silent |
 | File present, not valid TOML | One `eprintln!` naming the file + the parse error, then the **whole file** falls back to defaults |
-| One knob's value is nonsense (bad `style`/`edge`/`mark` string, bad hex color) | A warning naming that knob; **only that field** defaults, the rest of the document still applies |
+| One knob's value is nonsense (bad `style`/`edge`/`mark` string) | A warning naming that knob; **only that field** defaults, the rest of the document still applies |
 | An unknown module name in a list | A warning naming it; **that entry** is dropped, the rest of the list loads |
 | A list present but explicitly empty (`left = []`) | That region is really empty — distinct from the key being absent, which uses the region's default list |
 
@@ -108,8 +109,7 @@ Top-level keys: `style` (`"ledger"` / `"islands"`), `edge` (`"top"` / `"bottom"`
 `margin`, `height`, the `left` / `center` / `right` module-list arrays, `mark`
 (`"builtin:mannaz"` (default) / `"builtin:mannaz-plain"` / `"builtin:horns"` /
 `"builtin:notch"` / `"file:<path>"` / `"none"`), `launcher`,
-`claude-icon`, a `[window-title]` table (`max-chars`, `overflow`), and a `[colors]`
-table overriding `ink` / `paper` / `accent` as hex strings:
+`claude-icon`, and a `[window-title]` table (`max-chars`, `overflow`):
 
 ```toml
 style = "ledger"
@@ -128,26 +128,68 @@ claude-icon = "anthropic"
 [window-title]
 max-chars = 50
 overflow = "truncate"
-
-[colors]
-ink = "#0C0A00"
-paper = "#FFFFF0"
-accent = "#C67139"
 ```
 
 See [`examples/panel.toml`](examples/panel.toml) for the full key set and every default
 value.
 
-**Known limitation**: `[colors]` only overrides `palette.{ink,paper,accent}` — the
-alpha-stepped text/fill roles (`on_ink.primary`/`secondary`/etc.) are not recomputed from
-a custom palette, so overriding `ink` moves the bar's background but not its text color.
-Fixing this properly is a `saola-theme` change (recomputing `OnSurface` from the actual
-palette), not a panel-side workaround.
+## Themes
+
+The panel follows the shared Midgard theme. It starts in **Index** (monochrome, square)
+unless you select another theme in `~/.config/midgard/theme.toml`:
+
+```toml
+schema = 2
+theme = "classic"  # "index", "classic", or the id of your own theme
+mode = "auto"      # "auto", "light" or "dark"
+```
+
+`classic` is the earlier Saola look: an ink shell, ivory controls, one terracotta accent
+and rounded shapes.
+
+A change to `theme.toml`, to the selected theme file or to the system's light or dark
+mode restyles the running panel. One exception: a theme with a different UI font needs a
+panel restart.
+
+**`~/.config/midgard` must exist before the panel starts**, or the panel does not follow
+theme changes until you restart it
+([libmidgard#169](https://github.com/JorDunn/libmidgard/issues/169)). Create it once with
+`mkdir -p ~/.config/midgard`. This folder is separate from the `panel.toml` folder above,
+and `--config-dir` does not move it. `$MIDGARD_CONFIG_DIR`, then
+`$XDG_CONFIG_HOME/midgard`, override it.
+
+### Your own colors
+
+`panel.toml` no longer has a `[colors]` table. A table left over from an older config is
+ignored, with one hint at start-up. To change colors, write a theme file that `extends` a
+built-in theme. For example, `~/.config/midgard/themes/my-classic.toml` changes the
+colors of Classic. The `ink`, `ivory` and `terracotta` entries take the place of the old
+`ink`, `paper` and `accent` keys:
+
+```toml
+schema = 2
+id = "my-classic"          # must match the file name
+name = "My Classic"
+extends = "classic"
+
+[palette]                  # Classic's named colors; leave out the ones you keep
+ink = "#101418"
+ivory = "#F4F1EA"
+terracotta = "#2F6F8F"
+accent-light = "#8FC7E3"   # accent text on ink
+accent-dark = "#1F4F68"    # accent text on ivory
+```
+
+Then set `theme = "my-classic"` in `theme.toml`. A few Classic values, such as the hover
+shade of an ivory control, are fixed hex colors and do not follow `[palette]`. A theme
+that does not load is reported on stderr, and the panel keeps its current theme (Index at
+start-up). The style guide
+([§10](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.0.0/design/MIDGARD-STYLE-GUIDE.md#10-configuration)) describes the file format.
 
 ## Modules
 
 Every module maps to a **signal, never a poll** (CLAUDE.md's binding rule) — the table
-below names each one's source, because "which of these costs me battery" (spec §10) is
+below names each one's source, because "which of these costs me battery" (spec §6) is
 the question this should let you answer at a glance.
 
 | Module | Signal source | Notes |
@@ -266,14 +308,19 @@ separate repository — this repo does not build, install, or configure it.
 
 ## Design language (binding)
 
-The bar is a **shell surface: always ink** — never toggled to paper, in either layout
-style. Every color and size comes from [saola-theme](https://github.com/JorDunn/saola-theme)'s
-tokens; the code hardcodes none. Three colors, one rule: ivory fill = at rest, terracotta
-fill = on/selected/live — applied at the *element* scale on the bar (bare icon + text
-directly on ink, not a whole pill flood) with the ledger clock and media pill as the two
-deliberate pill exceptions. See [`docs/SAOLA-STYLE-GUIDE.md`](docs/SAOLA-STYLE-GUIDE.md)
-for the full spec and CLAUDE.md for this repo's binding overrides of it (iwd instead of
-NetworkManager; no notification popups or centre; no network-management UI).
+The bar is a **shell surface** (`Chrome::Shell`) and follows the theme, including its
+light or dark mode. Every color and size comes from
+[libmidgard](https://github.com/JorDunn/libmidgard); the code hardcodes none. Three color
+roles, one rule: a `control.rest` fill is at rest, an `interaction.active` fill is on,
+selected or live — applied at the *element* scale on the bar (bare icon and text directly
+on the ground, not a whole pill flood). The clock is the ledger bar's only pill. Shape
+follows the theme: square in Index, rounded in Classic.
+
+The full spec is the
+[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.0.0/design/MIDGARD-STYLE-GUIDE.md).
+The link is pinned to the same tag as the `libmidgard` dependency: update it with every
+pin bump. CLAUDE.md holds this repo's binding rules and its overrides of the guide (iwd
+instead of NetworkManager; no notification popups or centre; no network-management UI).
 
 ## Known quirks and deliberate gaps
 
@@ -281,7 +328,7 @@ Carried forward from the Phase 2 stage handoffs — read as "known, not forgotte
 bugs:
 
 - **Three islands, not four — by decision, not by gap.** The style guide's Islands
-  layout sketch shows a fourth surface for notifications. This panel instead folds the
+  layout has a surface of its own for notifications. This panel instead folds the
   notification bell into the existing right island, as its own standalone group. The
   tray gets its own pill the same way. The panel adds no fourth `IslandKind`. See
   [Notifications integration](#notifications-integration) above.
@@ -296,11 +343,9 @@ bugs:
   actually are has even started. A menu with more rows than the budget loses rows off
   the bottom; a real fix needs either a scrollable row list or resizing the surface after
   the fetch lands.
-- **Icon-asset migration debt.** `src/icons.rs` and `assets/icons/` (the Lucide SVG
-  set + tinting helper) are built panel-local for now but are meant to be shared by the
-  launcher, greeter, and lock screen eventually — they belong in `saola-theme` (or a
-  dedicated `saola-icons` crate). The migration is mechanical (move the files, swap the
-  import) whenever a second consumer exists; not done speculatively here.
+- **Icon-asset migration debt.** `libmidgard` now ships icons (`midgard::icon`). The
+  panel uses them for the Mannaz marks only; the rest still come from its own copies in
+  `src/icons.rs` and `assets/icons/`. Moving them over is not done yet.
 - **Quick settings' 2×2 grid (Wi-Fi, Bluetooth, Do Not Disturb, Airplane Mode) is
   entirely placeholder** — styled, disabled, no backend. Bluetooth has no module in this
   phase's plan. Do Not Disturb already has a working control elsewhere: a right click on
@@ -320,19 +365,14 @@ bugs:
   (Jordan, 2026-08-14): the fix is the same TTL sweep, and it needs the same forbidden
   timer. See `contrib/antigravity/README.md`'s "Known limitation" section and
   `src/modules/antigravity.rs`'s module doc comment.
-- **The tray's `NeedsAttention` state** renders as a 2px terracotta ring around the icon
-  — precedent-following (the same idiom `card_urgent` uses) but genuinely unreviewed
-  against any design mockup. Trivial to change if it doesn't read right live.
-- **The tray context menu's row style (`row_style` in `popovers/tray_menu.rs`) is
-  hand-built**, because none of `saola_theme::style::button`'s four variants is "quiet at
-  rest, terracotta on hover/press only." Flagged as a `saola-theme` candidate
-  (`style::button::selectable`, say), not promoted — this file is its only consumer today.
-- **The mute toggle in quick settings is terracotta when muted** — a deliberate reading
-  of "generic switch, on = terracotta" (per the theme's own toggle convention), distinct
-  from the bar's own mute *readout*, which deliberately never uses terracotta (a level
-  readout isn't a control that's switched on). Documented at length in
-  `popovers/quick_settings.rs` in case it reads as inconsistent; if Jordan disagrees, the
-  fix is a one-line widget swap.
+- **The tray's `NeedsAttention` state** renders as a 2px `interaction.active` ring around
+  the icon — precedent-following (the same idiom `card_urgent` uses) but genuinely
+  unreviewed against any design mockup. Trivial to change if it doesn't read right live.
+- **The mute toggle in quick settings is on (`interaction.active`) when muted** — a
+  deliberate reading of the generic switch's "on" state, distinct from the bar's own mute
+  *readout*, which deliberately never uses `interaction.active` (a level readout isn't a
+  control that's switched on). Documented at length in `popovers/quick_settings.rs` in
+  case it reads as inconsistent; if Jordan disagrees, the fix is a one-line widget swap.
 - **Small in-popover gaps still reuse near-fit tokens** (`island_gap` for the tray menu's
   separator spacing, `pill_gap` for its row insets) rather than inventing local values —
   flagged in `popovers/tray_menu.rs`'s own doc comment. The popover *content padding*
@@ -343,13 +383,6 @@ bugs:
   end over a real D-Bus session in this repo's test suite, but no Wayland session was
   available while building it, so nothing tray-related has been visually confirmed
   rendering.
-
-## Docs
-
-[`docs/SAOLA-STYLE-GUIDE.md`](docs/SAOLA-STYLE-GUIDE.md) is a verbatim copy of the
-design system's binding spec (source of truth: `saola-theme`'s own repo) — geometry,
-components, surfaces, motion, and the panel config sketch all come from it. Its
-NetworkManager mention is overridden by this repo's iwd rule (see CLAUDE.md).
 
 ## Contributing
 

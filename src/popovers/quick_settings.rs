@@ -49,8 +49,8 @@
 //! switched on"). This module's mute control is a different widget class,
 //! not a restyle of that readout: [`midgard::style::toggles::toggler`]
 //! is Saola's generic switch, and the style guide states its own on/off
-//! convention independently of any specific module (§6 "Toggle / switch:
-//! ... on track = terracotta"). Reading "Mute: on" as a live, currently-in-
+//! convention independently of any specific module (§8 "Toggle, checkbox and
+//! radio": "On is filled `active`"). Reading "Mute: on" as a live, currently-in-
 //! effect state — the generic switch's own semantics — rather than as the
 //! bar's specific "muted is a quiet non-color" convention is what keeps
 //! these two deliberately different readings of the same boolean from

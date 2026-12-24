@@ -1,11 +1,12 @@
 //! saola-panel — the Saola desktop's status bar.
 //!
-//! One **floating ink pill** — not an edge-to-edge strip. The layer-shell
+//! One **floating bar** — not an edge-to-edge strip. The layer-shell
 //! surface still anchors to three edges (so it stretches with the output),
 //! but it carries margins: `sizes.panel_margin_ledger` at the sides and
 //! `sizes.panel_margin_ledger_top` at the anchored edge, which is what lifts
-//! the bar clear of the screen and lets `style::container::bar_pill` round
-//! its ends at `radius.control`. It anchors to the top edge by default (or the
+//! the bar clear of the screen and lets `style::container::bar_pill` shape
+//! its ends with the theme's `radius.control`. It anchors to the top edge by default
+//! (or the
 //! bottom edge with `panel.toml`'s `edge = "bottom"` — see "Stage 14" below),
 //! reserving an exclusive zone so tiled windows sit beside it. Stage 3 lays
 //! the bar out ledger-style — left / center
@@ -58,7 +59,7 @@
 //! # Stage 15: two layouts, one seam
 //!
 //! `style = "islands"` in `panel.toml` swaps the single ledger bar for the
-//! spec's default panel style: **three** free-standing solid-ink pill
+//! spec's default panel style: **three** free-standing solid
 //! clusters floating over the wallpaper — since 2026-08-01 all drawn on
 //! **one** full-width layer-shell surface, the islands strip, as stacked
 //! layers ([`Panel::islands_view`]; see [`IslandKind`] for why the
@@ -87,7 +88,7 @@
 //!   space swallows and why that's acceptable.
 //! * **The app-wide background is transparent** (see [`Panel::style`]), which
 //!   is what lets the wallpaper show between the islands — and, incidentally,
-//!   what finally makes the *ledger* bar's rounded ends visible.
+//!   what lets a theme's corner radius show on the *ledger* bar.
 //!
 //! # Stage 16: the panel becomes clickable
 //!
@@ -432,7 +433,7 @@ impl SurfaceGeometry {
     ///
     /// # The popover's anchor math (Stage 16, corrected)
     ///
-    /// Spec §6 places a popover "72px from the screen top, 26px from the
+    /// Spec §8 places a popover "72px from the screen top, 26px from the
     /// relevant edge". Both numbers are anchor margins on a surface anchored
     /// to two edges — the panel's edge and the right-hand side — and the
     /// question that decides how the first one is realized is:
@@ -752,7 +753,7 @@ enum Message {
     /// (the shape `ClaudeCode` established) rather than destructured here.
     ///
     /// The module's other variant, `Tick`, comes from its own gated animation
-    /// timer rather than from niri — the opt-in marquee (style guide §5). It
+    /// timer rather than from niri — the opt-in marquee (style guide §6). It
     /// travels the same arm, since "what a message means to the module's
     /// state" is the module's business either way.
     WindowTitle(modules::window_title::Message),
@@ -989,10 +990,11 @@ enum SurfaceRole {
 ///
 /// # The three-vs-four deviation (deliberate, flagged)
 ///
-/// Spec §7 inventories the Islands panel as **four** clusters: mark +
-/// window title, clock + column strip, status, and *notifications*. This
-/// build still ships **three**, and that is now a layout decision rather than
-/// a scope one: Phase 4 (2026-09-05) added the notifications *indicator*, and
+/// Spec §7 gives the Islands panel a surface of its own for
+/// *notifications*, beside the mark, window title, clock + column strip and
+/// status. This build has **three** kinds of island, and that is now a layout
+/// decision rather than a scope one: Phase 4 (2026-09-05) added the notifications
+/// *indicator*, and
 /// it rides in [`IslandKind::Right`] as its own pill — pulled out of the
 /// status cluster by `Panel::right_region_split` exactly as the tray and the
 /// two agent modules are, which is all the separation one glyph earns. A
@@ -2090,18 +2092,18 @@ impl Panel {
     ///
     /// **The background is transparent, in both layout styles.** This is
     /// load-bearing for Islands — an island surface spans the whole output
-    /// and only the scrim pill inside it should be visible, so everything
-    /// around that pill has to be nothing at all rather than a wall of ink.
+    /// and only the islands inside it should be visible, so everything around
+    /// them has to be nothing at all rather than a wall of color.
     ///
     /// It also fixes a ledger-mode bug shipped by the Stage 14.5 pass, which
     /// this stage caught by screenshot: iced's default `Appearance` clears to
     /// the theme's background colour (`to_iced_theme` maps that to
     /// the shell ground's `surface.base`), so the *whole* bar surface was
-    /// painted in the bar's own color and `style::container::bar_pill`'s
-    /// `radius.control` rounding was invisible against it. The floating bar was
-    /// rendering as a square-cornered slab, contradicting the mockup Stage
-    /// 14.5 measured the geometry from. Clearing to transparent lets the wallpaper reach the four corners the pill's
-    /// radius carves out, which is what makes it read as a pill at all.
+    /// painted in the bar's own color and the corners that
+    /// `style::container::bar_pill` cuts with `radius.control` were invisible
+    /// against it. Clearing to transparent lets the wallpaper reach whatever
+    /// the radius carves out: rounded ends in Classic, nothing in Index, whose
+    /// bar is square.
     ///
     /// Teaching note on the signature: `.style(..)` is the one builder hook
     /// that is *not* per-surface — `Fn(&State, &Theme) -> Appearance`, no
@@ -2163,7 +2165,7 @@ impl Panel {
             }),
             self.columns.subscription().map(Message::Columns),
             // `Subscription::none()` in every default configuration: this one
-            // is the opt-in marquee's animation timer (style guide §5), gated
+            // is the opt-in marquee's animation timer (style guide §6), gated
             // exactly like `claude_code`'s breath below — it exists only while
             // `overflow = "marquee"` is configured *and* the title on screen
             // actually overflows. See `WindowTitle::subscription`.
@@ -2593,8 +2595,9 @@ impl Panel {
             // Mark and clock pass more than the theme: their *surface
             // treatments* are style-dependent (the clock: solid ivory pill
             // on the ledger bar, bare ivory text on an island; the mark:
-            // pill-shaped hover hit area on the bar, a button filling its
-            // island circle), so both are handed `config.style` as well. A
+            // clock-sized hover hit area on the bar, a button filling its
+            // island square target), so both are handed `config.style` as
+            // well. A
             // deliberate, narrow exception to the layout seam — see
             // `island_view`'s doc comment. `media` used to be the third
             // (its muted-fill pill on the bar vs. a bare island button) —
@@ -2841,7 +2844,7 @@ impl Panel {
     /// # Pill grouping (listing 2a)
     ///
     /// The concept draws the left and centre clusters as one pill *per
-    /// module* — mark circle beside the window-title text, clock pill
+    /// module* — the mark's target beside the window-title text, clock pill
     /// beside the column-strip pill — because each is its own control. The
     /// right cluster is the exception: spec §7 names it "status" as a
     /// *unit*, and it is one pill acting as the single quick-settings
@@ -2879,8 +2882,8 @@ impl Panel {
     /// the island's ink would be a surface nested in a surface, and in
     /// this centre island the sole solid ivory element is the niri-columns
     /// strip's focused dash). `modules::mark`'s launcher button is a
-    /// pill-shaped hover hit area on the ledger bar but a `Fill`-sized
-    /// button on islands, stretching to the ink circle `island_pill` pins
+    /// clock-sized hover hit area on the ledger bar but a `Fill`-sized
+    /// button on islands, stretching to the square target `island_pill` pins
     /// around it (see `Mark::view`'s doc comment). `Panel::module_view`
     /// passes `config.style` into those two arms; every other module's
     /// `view` — `modules::media` included, since it retired its own

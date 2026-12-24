@@ -896,8 +896,8 @@ mod tests {
     }
 
     /// An untitled window and a blank-titled one both render as nothing —
-    /// the style guide's "no focused window, or a window with an empty title,
-    /// renders nothing".
+    /// the style guide's "With no focused window or an empty title, nothing
+    /// shows".
     #[test]
     fn an_absent_or_blank_title_reads_as_no_title() {
         let mut strip = primed_strip();

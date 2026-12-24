@@ -31,7 +31,7 @@ iced_layershell = "0.19"
 #
 # `advanced` exposes `iced::advanced` — the custom-widget API (`Widget`,
 # `layout`, and the renderer's text stack). One widget in this crate needs
-# it: the opt-in window-title marquee (style guide §5) sweeps at a rate given
+# it: the opt-in window-title marquee (style guide §6) sweeps at a rate given
 # in *pixels* per second, and a string's width in pixels exists only once a
 # renderer has shaped it with a real font. `iced::advanced::text::paragraph`
 # is where iced hands a widget that measurement (and the clipping to draw

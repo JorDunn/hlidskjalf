@@ -1,14 +1,17 @@
 # saola-panel — agent instructions
 
 Status bar for Saola, a Linux desktop environment built in Rust. First real consumer of
-the design-system crate [saola-theme](https://github.com/JorDunn/saola-theme). Target
-compositor: **niri** (wlr-layer-shell). Stack: stable iced 0.14 + iced_layershell 0.19.x
-+ zbus 5.
+the design-system crate [libmidgard](https://github.com/JorDunn/libmidgard), imported as
+`midgard`. Target compositor: **niri** (wlr-layer-shell). Stack: stable iced 0.14 +
+iced_layershell 0.19.x + zbus 5.
 
-The design source of truth is `~/Developer/saola-theme/design/SAOLA-STYLE-GUIDE.md`
-(to be copied into this repo as `docs/SAOLA-STYLE-GUIDE.md` in Phase 2's final stage) — geometry, components,
-surfaces, motion, and the panel config sketch all come from it. Its NetworkManager
-mention is overridden by this repo's iwd rule.
+The design source of truth is the
+[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.0.0/design/MIDGARD-STYLE-GUIDE.md)
+— geometry, components, surfaces, motion, and the panel config sketch all come from it.
+The link is pinned to the same tag as the dependency: **update it with every pin bump.**
+Two rules of this repo override the guide: Wi-Fi is iwd, not the NetworkManager the guide
+names, and the panel reads `panel.toml` from the Saola config directory, not the Midgard
+one (see the README).
 
 ## Commands
 
@@ -45,13 +48,13 @@ both gated subscriptions rather than standing timers: the session-status semapho
 dots breathe while a `working`/`subagent` dot is on screen (decided 2026-07-31 for the
 Claude Code module and inherited unchanged by the Antigravity module on 2026-08-14 — one
 exception, now fed by two modules' subscriptions, not two exceptions), and the
-window-title module's opt-in marquee (style guide §5, 2026-08-01) ticks only while
+window-title module's opt-in marquee (style guide §6, 2026-08-01) ticks only while
 marquee mode is configured *and* an overflowing title is actually showing — a stock
 config never runs it. A module whose service is absent (no battery, no iwd, no pulse, no
 `$NIRI_SOCKET`) renders nothing and must not take the panel down.
 Jordan runs **iwd, not NetworkManager** — never write NetworkManager code.
 
-Phase 2 (stages 7–22 in PLAN.md) grows this into the full-spec panel: per-module
+Phase 2 (the history is stages 7–22 in PLAN.md) grew this into the full-spec panel: per-module
 message enums nested in the panel enum, SVG icon infra (Lucide, stroke 2.75), mark +
 MPRIS + volume + niri-columns + Claude Code + tray (full dbusmenu) modules,
 multi-window daemon architecture (`SurfaceRole` registry), TOML config
@@ -61,46 +64,54 @@ island), and popover infrastructure (one open at a time) with quick settings.
 
 ## Design language (binding — the theme crate is the authority)
 
-- The bar is a **shell surface: always ink** (`Surface::Ink`). Never toggle it to paper.
-- **Zero hardcoded colors or sizes.** Every value comes from `saola_theme::tokens`
-  (bar height `panel_bar` 48, pill height `panel_pill` 40, ledger margin 20, bar font 13,
-  bar icons 15) and every widget style from `saola_theme::style` helpers. If a needed
-  style doesn't exist, add it to saola-theme (its CLAUDE.md governs that repo) — don't
-  restyle locally.
-- **Three colors, never a fourth**; the one rule: ivory fill = at rest, terracotta fill =
-  on/selected/live. A module's "active" state (charging, connected-and-transferring…) is
-  terracotta per this rule — never a new color, no green/red status colors. The one
-  scoped exception (decided 2026-07-31, worded to cover a second agent on 2026-08-14):
-  the five session-status semaphore colors from saola-theme (style guide §"Session status
-  semaphore"), used *only* by the Claude Code and Antigravity modules' per-session status
-  dots — never by any control or fill. Widening the exception to a second agent did not
-  reopen it: it is still exactly one readout type, five hues, now fed by two modules
-  instead of one. The rule stands everywhere else.
-- On the bar, that rule applies at the *element* scale, not the pill scale (concept 4b,
-  PLAN.md Stage 14.5): status modules are bare ivory icon + text directly on ink;
-  terracotta marks live states as a small accent (glyph, dot, `accent_light` text),
-  never a whole-pill flood; **in ledger style** the clock is the bar's only pill, full
-  stop (amended 2026-08-01: media is a status-cluster glyph — details live in the
-  quick-settings media row — and the left region carries the focused-window-title text;
-  see the guide's §7 subsections). At most one solid terracotta element per surface.
-- **Islands style (listing 2a, "Ink & ivory") differs in surface treatment, not in the
-  rule**: the island pill is itself the surface (solid ink, same treatment and
-  screen-edge margins as the ledger bar — decided 2026-08-01; the translucent scrim is
-  retired for the resting panel), so nothing nests a second surface inside it — the
-  clock is plain ivory text on the island, never a pill. In the centre island the
-  column strip's focused dash is the one solid ivory element; that dash is a documented
-  exception to "terracotta = selected" (terracotta never appears on the strip). Layout
-  stays out of module code, but a module's surface treatment may legitimately differ per
-  style (decided 2026-07-31) — `modules::clock` is the only one that does.
-- Text/dividers on the bar use the `theme.on(Surface::Ink)` roles; quiet states
-  (disconnected, idle) use `secondary`/`disabled`, not custom grays.
-- Everything is a pill or over-rounded rectangle; focus is the 2 px terracotta ring.
+- The bar is a **shell surface** (`Chrome::Shell`). It may follow the light or dark mode
+  through `Chrome::Shell`.
+- **Zero hardcoded colors or sizes.** Every value comes from the `midgard` theme
+  (`theme.sizes`: bar height `panel_bar` 48, pill height `panel_pill` 40, ledger margin
+  20, bar icons 16; bar font 13 in `theme.typography`) and every widget style from
+  `midgard::style` helpers. If a needed style doesn't exist, add it to libmidgard (its
+  CLAUDE.md governs that repo) — don't restyle locally.
+- **Three colors, never a fourth**, named by theme role: the ground (`surface.base`), the
+  rest role (`control.rest`, with the `text` roles on the ground) and the live role
+  (`interaction.active`). The one rule: `control.rest` fill = at rest,
+  `interaction.active` fill = on/selected/live. A module's "active" state (charging,
+  connected-and-transferring…) is `interaction.active` per this rule — never a new color,
+  no green/red status colors. The one scoped exception (decided 2026-07-31, worded to
+  cover a second agent on 2026-08-14): the five session-status semaphore colors from
+  libmidgard (style guide §3, "The session semaphore"), used *only* by the Claude Code and
+  Antigravity modules' per-session status dots — never by any control or fill. Widening
+  the exception to a second agent did not reopen it: it is still exactly one readout type,
+  five hues, now fed by two modules instead of one. The rule stands everywhere else.
+- On the bar, that rule applies at the *element* scale, not the pill scale (concept 4b):
+  status modules are bare `text.primary` icon + text directly on the
+  ground; `interaction.active` marks live states as a small accent (glyph, dot,
+  `interaction.accent_text` text), never a whole-pill flood; **in ledger style** the clock
+  is the bar's only pill, full stop (amended 2026-08-01: media is a status-cluster glyph —
+  details live in the quick-settings media row — and the left region carries the
+  focused-window-title text; see the guide's §7 subsections). At most one solid active
+  element per surface.
+- **Islands style (listing 2a) differs in surface treatment, not in the rule**: the island
+  pill is itself the surface (solid `surface.base`, same treatment and screen-edge margins
+  as the ledger bar — decided 2026-08-01; the translucent scrim is retired for the resting
+  panel), so nothing nests a second surface inside it — the clock is plain `text.primary`
+  text on the island, never a pill. In the centre island the column strip's focused dash
+  is the one solid `text.primary` element; that dash is a documented exception to
+  "`interaction.active` = selected" (`interaction.active` never appears on the strip).
+  Layout stays out of module code, but a module's surface treatment may legitimately
+  differ per style (decided 2026-07-31) — `modules::clock` is the only one that does.
+- Text/dividers on the bar use the `theme.ground(Chrome::Shell)` roles; quiet states
+  (disconnected, idle) use `text.secondary`/`text.disabled`, not custom grays.
+- **Shape follows the theme**: square in Index, rounded in Classic. Focus is the 2 px
+  `interaction.focus` ring.
 
 ## Conventions
 
-- The theme dependency is pinned to a release tag (currently
-  `tag = "saola-theme-v0.15.0"`, with a matching `version`).
-  Bumping it is a deliberate, reviewed change — never switch to `branch = "main"`.
+- The `libmidgard` dependency (imported as `midgard`, with the `live` feature) is pinned
+  to a release tag (currently `tag = "libmidgard-v2.0.0"`, with a matching `version`).
+  Bumping it is a deliberate, reviewed change — never switch to `branch = "main"`. Every
+  bump also updates the style guide link in `CLAUDE.md`, `README.md` and `AGENTS.md`.
+- Work is planned as GitHub issues (see [`docs/DISPATCH.md`](docs/DISPATCH.md)), not in
+  `PLAN.md`. `PLAN.md` stays as the history of the earlier stages; don't add to it.
 - Copy the established module pattern for new modules (read an existing one first).
   From stage 7 on, each module owns its `pub enum Message`, nested as a variant of the
   panel's outer enum (`Message::Battery(battery::Message)`).
@@ -122,7 +133,7 @@ island), and popover infrastructure (one open at a time) with quick settings.
   (`--registry-manifest-path`); without it, version detection asks crates.io and
   concludes "already up-to-date" forever. Tags are pinned to the workspace-style
   `saola-panel-v{version}` via `git_tag_name`.
-- The `saola-theme` git dependency carries both `tag` and `version`, and the two must
+- The `libmidgard` git dependency carries both `tag` and `version`, and the two must
   move together (cargo errors if they disagree).
 - Never bump the version in Cargo.toml or edit CHANGELOG.md by hand — the release-plz
   release PR does both. Config: `release-plz.toml`; workflow:
@@ -136,5 +147,5 @@ island), and popover infrastructure (one open at a time) with quick settings.
   workflow. Because release events created with the default workflow token don't
   trigger workflows, automatic firing depends on `RELEASE_PLZ_TOKEN` being set;
   `workflow_dispatch` with the tag name is the manual fallback. The PKGBUILD only
-  builds from a tag with **no active `[patch]`** on saola-theme — a path override
+  builds from a tag with **no active `[patch]`** on libmidgard — a path override
   can't resolve on a user's machine.

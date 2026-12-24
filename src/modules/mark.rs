@@ -146,7 +146,7 @@ impl Mark {
     }
 
     /// Renders the configured mark bare: no pill, no background treatment
-    /// at all (style guide §6, "bare-icon menu" — icons directly on the
+    /// at all (style guide §8, "bare-icon menu" — icons directly on the
     /// surface), tinted ivory (`text.primary`, full emphasis) since the
     /// mark itself has no on/off or live state to distinguish with
     /// terracotta — the one rule only applies to controls that *have* an
@@ -189,13 +189,14 @@ impl Mark {
     /// Like `clock::Clock::view`, this takes the panel style because the
     /// mark's *surface treatment* legitimately differs per style (the
     /// amended layout seam — see `Panel::island_view`'s doc comment): on
-    /// the ledger bar the button *is* the visible affordance (a
-    /// pill-shaped hit area revealed on hover), while on islands the
-    /// module already sits inside a solid ink circle drawn by
-    /// `Panel::island_pill`, so the button instead fills that circle —
-    /// making the whole circle the launcher's hit target and letting the
-    /// hover tint wash the circle itself rather than drawing a second,
-    /// wider pill inside (or overflowing) it.
+    /// the ledger bar the button *is* the visible affordance (a hit area
+    /// shaped by `radius.control`, revealed on hover), while on islands the
+    /// module already sits inside a solid square target drawn by
+    /// `Panel::island_pill`, so the button instead fills that target —
+    /// making all of it the launcher's hit target and letting the hover tint
+    /// wash the island itself rather than drawing a second, wider shape
+    /// inside (or overflowing) it. `radius.control` closes the target into a
+    /// circle in Classic and leaves it square in Index.
     pub fn view(&self, theme: &Theme, style: PanelStyle) -> Element<'_, Message> {
         let color = theme.ground(Chrome::Shell).text.primary.into_iced();
         let size = theme.sizes.icon_bar;
@@ -246,13 +247,13 @@ impl Mark {
         //   unlike `text`, has no `align_y` of its own).
         //
         // - Islands: `Fill` both ways, so the button stretches to
-        //   whatever `Panel::island_pill` pinned the mark's ink circle
-        //   at — the hover fill (at `radius.control`, closing to the same
-        //   circle) then paints exactly over the circle's own ink, and a
-        //   click anywhere on the circle launches. Sizing here would be
-        //   wrong twice over: the module can't know the circle's width
-        //   (that's layout), and a fixed-width button wider than the
-        //   circle would overflow it.
+        //   whatever `Panel::island_pill` pinned the mark's square target
+        //   at — the hover fill (at `radius.control`, so the same shape as
+        //   the island: a circle in Classic, a square in Index) then paints
+        //   exactly over the island, and a click anywhere on it launches.
+        //   Sizing here would be wrong twice over: the module can't know the
+        //   target's width (that's layout), and a fixed-width button wider
+        //   than the target would overflow it.
         match &self.launcher {
             Some(_) => {
                 let bare = style::button::bare(theme, Chrome::Shell);
