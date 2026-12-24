@@ -30,8 +30,8 @@
 
 use iced::widget::{container, row, Space};
 use iced::{Element, Subscription};
-use saola_theme::style::container::DashState;
-use saola_theme::{style, Theme};
+use midgard::style::container::DashState;
+use midgard::{style, Chrome, Theme};
 
 /// The minimap's own message type (Stage 7's per-module refactor — see
 /// `modules::clock::Message` for the full teaching note). `main.rs` nests it
@@ -49,7 +49,7 @@ pub enum Message {
 /// How many columns get a full-size dash. Columns outside this window become
 /// stubs (see [`build_dashes`]).
 ///
-/// This is a **count, not a size** — no saola-theme token governs it (the
+/// This is a **count, not a size** — no libmidgard token governs it (the
 /// theme owns the dash *geometry*: `sizes.dash_width_rest` and friends). Odd
 /// so the focused dash can sit dead centre with equal context either side.
 /// Seven full dashes plus two stubs per end is ~318 px of strip, which fits
@@ -67,7 +67,7 @@ const MAX_STUBS_PER_END: usize = 2;
 /// One dash in the minimap: which niri column it stands for, and how it is
 /// drawn.
 ///
-/// [`DashState`] is saola-theme's own enum (`style::container::dash` takes
+/// [`DashState`] is libmidgard's own enum (`style::container::dash` takes
 /// it), deliberately reused rather than mirrored locally — the theme is the
 /// authority on what states a dash can be in, and a parallel enum here would
 /// be one more thing to keep in sync.
@@ -153,7 +153,7 @@ impl Columns {
             container(Space::new())
                 .width(dash_width(theme, dash.state))
                 .height(theme.sizes.dash_height)
-                .style(style::container::dash(theme, dash.state))
+                .style(style::container::dash(theme, Chrome::Shell, dash.state))
                 .into()
         });
 

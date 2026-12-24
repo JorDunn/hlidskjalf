@@ -32,10 +32,10 @@
 //! allows at most one terracotta element per surface; "connected to HomeNet"
 //! is the resting, expected condition of a laptop, so painting it accent would
 //! spend the bar's whole accent budget on a permanent state. Connected is
-//! therefore plain ivory (`on_ink.primary`), exactly like the clock.
+//! therefore plain ivory (`text.primary`), exactly like the clock.
 //!
 //! Disconnected-but-present is *quieter* still: the `wifi-off` glyph in the
-//! `on_ink.secondary` role — not a custom gray, and not a dimmed pill. If
+//! `text.secondary` role — not a custom gray, and not a dimmed pill. If
 //! iwd isn't on the bus at all (or no Station object is found), the module
 //! renders nothing, same as battery with no UPower.
 
@@ -44,8 +44,8 @@ use iced::futures::stream::{self, StreamExt};
 use iced::futures::{SinkExt, Stream};
 use iced::widget::Space;
 use iced::{Element, Subscription};
-use saola_theme::convert::ColorExt;
-use saola_theme::Theme;
+use midgard::convert::ColorExt;
+use midgard::{Chrome, Theme};
 use zbus::fdo::ObjectManagerProxy;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 use zbus::Connection;
@@ -280,10 +280,10 @@ impl Network {
         let connected = self.ssid.is_some();
         let color = if connected {
             // Connected: full-emphasis ivory. Resting state, no accent.
-            theme.on_ink.primary
+            theme.ground(Chrome::Shell).text.primary
         } else {
             // Offline: the quiet role.
-            theme.on_ink.secondary
+            theme.ground(Chrome::Shell).text.secondary
         }
         .into_iced();
 

@@ -100,10 +100,10 @@
 //! control, so terracotta never appears here in any form (CLAUDE.md's one rule
 //! only governs things that have an "on", and the style guide allows at most
 //! one terracotta element per surface — a volume level would be a poor use of
-//! it). At rest, glyph and label are plain ivory (`on_ink.primary`).
+//! it). At rest, glyph and label are plain ivory (`text.primary`).
 //!
 //! **Mute is a *quiet* state**, not a new color: glyph and label both fall to
-//! the `on_ink.secondary` role — the same treatment `network.rs` gives a
+//! the `text.secondary` role — the same treatment `network.rs` gives a
 //! disconnected station, and never a custom gray. If pulse isn't reachable at
 //! all, the module renders nothing and the panel carries on, exactly like a
 //! machine with no battery.
@@ -128,8 +128,8 @@ use libpulse_binding::mainloop::api::Mainloop as MainloopApi;
 use libpulse_binding::mainloop::events::io::FlagSet as IoEventFlagSet;
 use libpulse_binding::mainloop::standard::{IterateResult, Mainloop};
 use libpulse_binding::volume::ChannelVolumes;
-use saola_theme::convert::ColorExt;
-use saola_theme::{style, Surface, Theme};
+use midgard::convert::ColorExt;
+use midgard::{style, Chrome, Theme};
 
 use crate::icons::{self, Icon};
 
@@ -323,9 +323,9 @@ impl Volume {
         // Ivory at rest, the quiet role when muted. Nothing here is ever
         // terracotta — a level readout is not a control that is switched on.
         let content_color = if muted {
-            theme.on_ink.secondary
+            theme.ground(Chrome::Shell).text.secondary
         } else {
-            theme.on_ink.primary
+            theme.ground(Chrome::Shell).text.primary
         }
         .into_iced();
 
@@ -360,7 +360,7 @@ impl Volume {
             content_color,
         ))
         .padding(0)
-        .style(style::button::bare(theme, Surface::Ink))
+        .style(style::button::bare(theme, Chrome::Shell))
         .on_press(Message::ToggleMute)
         .into()
     }

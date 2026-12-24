@@ -43,11 +43,11 @@
 //! candidate — the same "renders nothing" contract as `Battery`/`Network`
 //! with no service present — and otherwise a single solid `Icon::Play`
 //! glyph. CLAUDE.md's element-scale terracotta rule, in its bare-status
-//! form, colors it `palette.accent` while the shown player's
-//! `PlaybackStatus` is `Playing`, and the ordinary `on_ink.primary` ivory
-//! while `Paused` — see [`Media::view`]'s own doc comment for why the raw
-//! `accent` token is right here where `battery.rs`'s charging glyph needs
-//! the higher-luminance `accent_light` instead. The glyph never swaps shape
+//! form, colors it `interaction.active` while the shown player's
+//! `PlaybackStatus` is `Playing`, and the ordinary `text.primary` ivory
+//! while `Paused` — see [`Media::view`]'s own doc comment for why
+//! `interaction.active` is right here where `battery.rs`'s charging glyph
+//! needs `interaction.accent_text` instead. The glyph never swaps shape
 //! (no `Icon::Pause` the way the old transport pill's icon did): it's a
 //! readout now, not a control that tells you what pressing it will do, and
 //! it carries no `on_press` of its own, so a click passes through to the
@@ -91,8 +91,8 @@ use iced::futures::stream::{self, BoxStream, StreamExt};
 use iced::futures::{SinkExt, Stream};
 use iced::widget::Space;
 use iced::{Element, Subscription, Task};
-use saola_theme::convert::ColorExt;
-use saola_theme::Theme;
+use midgard::convert::ColorExt;
+use midgard::{Chrome, Theme};
 use zbus::fdo::DBusProxy;
 use zbus::zvariant::OwnedValue;
 use zbus::Connection;
@@ -261,18 +261,15 @@ impl Media {
     /// status icons: no button, no pill, no `on_press`. The glyph never
     /// swaps to `Icon::Pause` the way the old transport pill's did — this
     /// is a readout, not a control that previews what a click will do, so
-    /// only its *color* carries the state: `palette.accent` (this module's
+    /// only its *color* carries the state: `interaction.active` (this module's
     /// one live, element-scale terracotta accent, per CLAUDE.md) while the
     /// shown player's `PlaybackStatus` is `Playing`, the ordinary
-    /// `on_ink.primary` ivory while `Paused`.
+    /// `text.primary` ivory while `Paused`.
     ///
-    /// Raw `accent`, not `accent_light`: `battery.rs`'s charging glyph
-    /// needs the higher-luminance `accent_light` token because it's drawn
-    /// with a *stroke* (`#C67139` text/strokes on ink fail contrast, per
-    /// the style guide's accent ramp) — but `Icon::Play` is a solid
-    /// *filled* shape, the same class of thing as a pill's fill, where the
-    /// style guide's own §1 table already pairs raw `#C67139` with ivory
-    /// content directly.
+    /// `interaction.active`, not `interaction.accent_text`: `battery.rs`'s
+    /// charging glyph needs the accent *text* role because it's drawn with a
+    /// *stroke*, which needs a text's contrast — but `Icon::Play` is a solid
+    /// *filled* shape, the same class of thing as an active control's fill.
     ///
     /// No button wrapping the glyph is what makes it a readout rather than
     /// a control: a bare `Svg` widget doesn't capture the click, so it
@@ -301,17 +298,17 @@ impl Media {
 /// Which color the status glyph takes — this module's one live terracotta
 /// accent while the shown player is playing, the ordinary ivory role while
 /// paused. See [`Media::view`]'s doc comment for why the raw `accent` token
-/// (not `accent_light`) is the right one for a *filled* glyph.
+/// (not `interaction.accent_text`) is the right one for a *filled* glyph.
 ///
 /// Pure function of its arguments, unit-tested below — `view` only wires
 /// this into the rendered `Svg`, the same "logic here, wiring there" split
 /// `battery_icon`/`wifi_icon` use for their own leveled glyphs (this one
 /// just has two states to pick between, not a ladder).
-fn glyph_color(theme: &Theme, playing: bool) -> saola_theme::tokens::Color {
+fn glyph_color(theme: &Theme, playing: bool) -> midgard::theme::Color {
     if playing {
-        theme.palette.accent
+        theme.ground(Chrome::Shell).interaction.active
     } else {
-        theme.on_ink.primary
+        theme.ground(Chrome::Shell).text.primary
     }
 }
 
@@ -785,6 +782,7 @@ pub fn previous(bus_name: String) -> Task<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use midgard::theme::Mode;
 
     fn snapshot(status: PlaybackStatus, appeared_at: u64) -> PlayerSnapshot {
         PlayerSnapshot {
@@ -897,17 +895,23 @@ mod tests {
     /// The status glyph's one live accent, per CLAUDE.md's element-scale
     /// terracotta rule: playing is terracotta, paused is the ordinary ivory
     /// role — see `glyph_color`'s doc comment for why it's the raw `accent`
-    /// token rather than `accent_light`.
+    /// token rather than `interaction.accent_text`.
     #[test]
     fn glyph_is_terracotta_while_playing() {
-        let theme = Theme::saola();
-        assert_eq!(glyph_color(&theme, true), theme.palette.accent);
+        let theme = Theme::classic(Mode::Dark);
+        assert_eq!(
+            glyph_color(&theme, true),
+            theme.ground(Chrome::Shell).interaction.active
+        );
     }
 
     #[test]
     fn glyph_is_ivory_while_paused() {
-        let theme = Theme::saola();
-        assert_eq!(glyph_color(&theme, false), theme.on_ink.primary);
+        let theme = Theme::classic(Mode::Dark);
+        assert_eq!(
+            glyph_color(&theme, false),
+            theme.ground(Chrome::Shell).text.primary
+        );
     }
 
     /// `view` renders nothing (a zero-sized `Space`) when there's no
@@ -918,7 +922,7 @@ mod tests {
     /// covered by `pick_active_player`'s own tests above.
     #[test]
     fn view_renders_nothing_without_panicking_when_no_player_is_present() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let media = Media::default();
         assert!(!media.is_present());
         let _: Element<'_, Message> = media.view(&theme);
@@ -929,7 +933,7 @@ mod tests {
     /// the test just above).
     #[test]
     fn view_renders_without_panicking_when_a_player_is_present() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let media = Media {
             now_playing: Some(NowPlaying {
                 title: "Title".to_string(),

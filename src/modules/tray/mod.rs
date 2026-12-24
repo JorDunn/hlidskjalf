@@ -44,7 +44,7 @@
 //! element-scale rule (CLAUDE.md: "status modules are bare ivory icon +
 //! text directly on ink"). An item whose icon couldn't be resolved at all
 //! (see [`item::TrayIcon`]'s doc comment) falls back to its label as plain
-//! `on_ink.primary` text, the same bare treatment `battery.rs`/`network.rs`
+//! `text.primary` text, the same bare treatment `battery.rs`/`network.rs`
 //! give their own readouts.
 //!
 //! **Icons are never tinted.** This is the one place in the panel that
@@ -63,9 +63,9 @@
 //! which defaults to `Active` — see [`item::ItemStatus`]) draws with no
 //! special treatment. `NeedsAttention` gets a thin 2px terracotta ring
 //! around its icon — the same "a ring, not a flood, no fourth color, no
-//! animation" idiom `saola_theme::style::container::card_urgent` uses for
+//! animation" idiom `midgard::style::container::card_urgent` uses for
 //! the urgent notification card, at bar-icon scale. That ring is a
-//! one-off closure in this file, not a `saola-theme` addition: nothing else
+//! one-off closure in this file, not a `libmidgard` addition: nothing else
 //! in the panel needs a bar-icon-scaled ring yet, so promoting it to the
 //! shared crate is deferred until a second consumer shows up (flagged in
 //! the Stage 19 handoff).
@@ -85,8 +85,8 @@ use iced::mouse::ScrollDelta;
 use iced::widget::text::Wrapping;
 use iced::widget::{container, image, mouse_area, row, svg, text, Space};
 use iced::{Border, Element, Subscription, Task};
-use saola_theme::convert::ColorExt;
-use saola_theme::Theme;
+use midgard::convert::ColorExt;
+use midgard::{Chrome, Theme};
 
 use item::{ItemStatus, TrayIcon, TrayItem};
 
@@ -205,9 +205,9 @@ fn item_element<'a>(theme: &Theme, item: &'a TrayItem) -> Element<'a, Message> {
         // this is still bare-on-ink, just text instead of a glyph.
         None => container(
             text(item.label())
-                .size(theme.typography.size.bar)
+                .size(theme.typography.roles.bar.size)
                 .wrapping(Wrapping::None)
-                .color(theme.on_ink.primary.into_iced()),
+                .color(theme.ground(Chrome::Shell).text.primary.into_iced()),
         )
         .max_width(theme.sizes.pill_max_width)
         .clip(true)
@@ -221,8 +221,8 @@ fn item_element<'a>(theme: &Theme, item: &'a TrayItem) -> Element<'a, Message> {
     // rather than silently falling through as "looks like Active".
     let glyph = match item.status() {
         ItemStatus::NeedsAttention => {
-            let accent = theme.palette.accent.into_iced();
-            let radius = theme.radii.pill;
+            let accent = theme.ground(Chrome::Shell).interaction.active.into_iced();
+            let radius = theme.geometry.radius.control;
             container(glyph)
                 .style(move |_: &iced::Theme| container::Style {
                     border: Border {
@@ -348,7 +348,7 @@ mod tests {
         // The view builds without panicking (the same smoke-test shape
         // `main.rs`'s `module_view` tests use — iced can't be asked what it
         // drew without a renderer).
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let _ = tray.view(&theme);
         let _ = Tray::default().view(&theme);
     }
@@ -368,7 +368,7 @@ mod tests {
         let tray = registry.snapshot();
 
         assert!(!tray.is_present());
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let _ = tray.view(&theme);
     }
 
@@ -390,7 +390,7 @@ mod tests {
         let tray = registry.snapshot();
 
         assert!(tray.is_present());
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let _ = tray.view(&theme);
     }
 
@@ -401,7 +401,7 @@ mod tests {
         // `Element` without panicking" is what's checked — across every
         // `TrayIcon` variant and every `ItemStatus` (so the NeedsAttention
         // ring's container/style closure gets exercised too).
-        let theme = Theme::saola();
+        let theme = Theme::default();
 
         let svg_item = item_with(
             ":1.1/StatusNotifierItem",
@@ -448,7 +448,7 @@ mod tests {
         // Exercises `item_element`'s `is_menu` branch (left click = open
         // the menu) — same "builds without panicking" shape as the other
         // view tests, since iced can't be asked what a click would send.
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let item = TrayItem::new(
             ":1.9/StatusNotifierItem".to_string(),
             item::parse_registration(":1.9/StatusNotifierItem").expect("test ids parse"),

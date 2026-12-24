@@ -12,24 +12,24 @@
 # Every knob below is optional. If a knob (or the whole file) is missing,
 # the panel falls back to exactly the values shown here — this example
 # *is* the built-in default, written out for reference, not a
-# recommendation to override everything. Three knobs (`margin`, `height`
-# and the whole [colors] block) are shown *commented out*: their defaults
-# are design-system tokens rather than fixed numbers, so writing them here
-# would pin values the theme is meant to own. A unit test parses this very
-# file and asserts it produces the built-in defaults, so what you read
+# recommendation to override everything. Two knobs (`margin` and `height`)
+# are shown *commented out*: their defaults are design-system tokens rather
+# than fixed numbers, so writing them here would pin values the theme is
+# meant to own. A unit test parses this very file
+# and asserts it produces the built-in defaults, so what you read
 # here cannot drift from what the panel does. If the file fails to parse at
 # all, the panel prints one warning to stderr and starts with these same
 # defaults rather than refusing to run: a status bar must never fail to
-# start over a config typo. A single bad knob (an unrecognized `style`, an
-# `ink` that isn't a real hex color, an unknown module name in a list)
+# start over a config typo. A single bad knob (an unrecognized `style`, a
+# `max-chars` of zero, an unknown module name in a list)
 # only resets *that* knob to its default and prints its own warning — it
 # does not throw away the rest of the file.
 #
 # There is no [panel] wrapper table: every knob is a bare top-level key,
-# the same shape every other Saola component's config file has. The two
-# nested blocks ([window-title] and [colors]) come last, because a TOML
-# table header ends the top-level section — any bare key written after
-# them would belong to that table instead.
+# the same shape every other Saola component's config file has. The
+# nested block ([window-title]) comes last, because a TOML table header
+# ends the top-level section — any bare key written after it would belong
+# to that table instead.
 
 # The two layouts the Saola design system defines. "ledger" is one
 # floating ink pill spanning the screen (the default, and what you're
@@ -150,16 +150,8 @@ claude-icon = "anthropic"
 max-chars = 50
 overflow = "truncate" # or "marquee"
 
-# Overrides for the three identity colors (ink = every shell surface,
-# paper = a control at rest, accent = on/selected/live). Each is
-# independently optional — set only the ones you want to change.
-# Values are "#RRGGBB" or "#RRGGBBAA" hex strings; anything else logs
-# a warning and that one color keeps its built-in value.
-#
-# Commented out, like `margin` and `height` above and for the same
-# reason: the values shown are today's Saola identity colors, which the
-# theme owns. Uncomment a line only to override that color for good.
-# [colors]
-# ink = "#0C0A00"
-# paper = "#FFFFF0"
-# accent = "#C67139"
+# There are no color settings here. The panel follows the shared Midgard
+# theme: pick a theme and light or dark mode in ~/.config/midgard/theme.toml,
+# and for colors of your own write a theme file that `extends` a built-in
+# one. Changes there restyle the running panel. A [colors] table from an
+# older config is ignored, with one hint at start-up.
