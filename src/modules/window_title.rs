@@ -482,10 +482,10 @@ fn truncate(title: &str, max_chars: usize) -> String {
 /// that has been sweeping for an hour in the same step as one that started a
 /// second ago. `f32` has ~7 significant digits, so at an hour's elapsed
 /// seconds it can no longer resolve a frame; `f64` has ~16 and stays exact
-/// for far longer than any window keeps focus. `modules::claude`'s
-/// `phase_of` solves the same problem with an integer-millisecond modulo; it
-/// can, because its cycle length is an integer number of milliseconds, and
-/// this one's is a division by a pixel rate.
+/// for far longer than any window keeps focus. The library's
+/// `motion::breath` solves the same problem with an integer-millisecond
+/// modulo; it can, because its cycle length is an integer number of
+/// milliseconds, and this one's is a division by a pixel rate.
 fn phase_at(elapsed: Duration, overflow_px: f32, dwell: Duration, speed: f32) -> Phase {
     // The `is_finite` guard is for a degenerate measurement (a NaN width):
     // NaN fails every comparison, so without it the machine would fall
