@@ -89,6 +89,7 @@
 use iced::widget::{button, container, svg, Space};
 use iced::{Center, Element, Fill, Subscription};
 use midgard::convert::ColorExt;
+use midgard::theme::PADDINGS;
 use midgard::{style, Chrome, Theme};
 
 use crate::config::{MarkSource, PanelStyle, DEFAULT_LAUNCHER};
@@ -237,7 +238,7 @@ impl Mark {
         // button's geometry (see `view`'s doc comment):
         //
         // - Ledger: the hit area is sized like the clock's ledger pill —
-        //   same `panel_pill_clock` height, same half-height horizontal
+        //   same `panel_pill_clock` height, same `pill_button` side
         //   padding (see `clock::Clock::ledger_pill`) — because a bare
         //   15px glyph directly on the bar is a fiddly click target. The
         //   inner `container` + `Fill`/`Center` is how a fixed-size svg
@@ -258,7 +259,7 @@ impl Mark {
                 match style {
                     PanelStyle::Ledger => button(container(glyph).height(Fill).align_y(Center))
                         .height(theme.sizes.panel_pill_clock)
-                        .padding([0.0, theme.sizes.panel_pill_clock / 2.0])
+                        .padding([0.0, PADDINGS.pill_button[1]])
                         .style(bare)
                         .on_press(Message::Pressed)
                         .into(),

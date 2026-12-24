@@ -573,7 +573,7 @@ impl PanelConfig {
     /// the bar's layer-shell side margins, so the surface stops this many
     /// pixels short of each screen edge. It used to be applied as padding
     /// *inside* an edge-to-edge bar instead; the bar's content padding is
-    /// now derived from its own pill radius and is not configurable (see
+    /// now derived from the bar and pill heights and is not configurable (see
     /// `Panel::bar_view`). The vertical counterpart — the gap between the
     /// anchored edge and the bar — is the `sizes.panel_margin_ledger_top`
     /// token, with no config knob of its own.

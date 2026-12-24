@@ -755,10 +755,10 @@ impl Antigravity {
     /// beside it. Because it keys on the function, `modules::claude`'s worker
     /// and this one are distinct subscriptions even though their bodies are
     /// near-identical; both run, each on its own interface.
-    /// `iced::time::every` keys on its `Duration`, which is a constant here —
-    /// and the *same* constant `claude.rs` uses, so iced treats the two
-    /// modules' breath timers as one subscription and both rows pulse off it
-    /// (which is what a viewer would expect anyway: one bar, one breath).
+    /// The breath timer is this module's own. `claude.rs` ticks at the same
+    /// interval, but each module maps the tick into its own message type, so
+    /// iced runs two subscriptions, and each module keeps its own start time:
+    /// the two rows of dots need not breathe in phase.
     pub fn subscription(&self) -> Subscription<Message> {
         let worker = Subscription::run(antigravity_stream);
 

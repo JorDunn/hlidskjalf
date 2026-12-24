@@ -37,6 +37,7 @@ use iced::widget::button::Status;
 use iced::widget::{button, text};
 use iced::{Center, Element, Fill, Subscription};
 use midgard::convert::ColorExt;
+use midgard::theme::PADDINGS;
 use midgard::{style, Chrome, Theme};
 
 use crate::config::PanelStyle;
@@ -114,7 +115,7 @@ impl Clock {
                 .align_y(Center),
         )
         .height(theme.sizes.panel_pill_clock)
-        .padding([0.0, theme.sizes.panel_pill_clock / 2.0])
+        .padding([0.0, PADDINGS.pill_button[1]])
         .style(move |iced_theme, _status| pill(iced_theme, Status::Active))
         .into()
     }
