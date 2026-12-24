@@ -39,7 +39,7 @@ jobs:
   # must pass --registry-manifest-path: this crate is not on crates.io, so the
   # default (registry-based) version detection would conclude "already
   # up-to-date" forever after the first tag, and the git_only alternative runs
-  # `cargo package` — impossible while the saola-theme git dependency is
+  # `cargo package` — impossible while the libmidgard git dependency is
   # unpublished. A checkout of the latest tag is the released baseline instead.
   release-pr:
     runs-on: ubuntu-latest
