@@ -31,7 +31,7 @@
 //!
 //! # Design language (2026-08-01: media becomes a status glyph)
 //!
-//! Style guide §7, "Media is a status glyph": now-playing moved out of the
+//! Style guide §7, "Media in the status cluster": now-playing moved out of the
 //! bar's left region entirely and into the status cluster, where it renders
 //! as one more bare glyph beside `volume`/`battery` — no pill, no title
 //! text, no fill of its own, and (unlike `clock`/`mark`) no per-style
@@ -41,17 +41,18 @@
 //!
 //! [`Media::view`] draws nothing when [`pick_active_player`] has no
 //! candidate — the same "renders nothing" contract as `Battery`/`Network`
-//! with no service present — and otherwise a single solid `Icon::Play`
-//! glyph. CLAUDE.md's element-scale terracotta rule, in its bare-status
-//! form, colors it `interaction.active` while the shown player's
-//! `PlaybackStatus` is `Playing`, and the ordinary `text.primary` ivory
-//! while `Paused` — see [`Media::view`]'s own doc comment for why
-//! `interaction.active` is right here where `battery.rs`'s charging glyph
-//! needs `interaction.accent_text` instead. The glyph never swaps shape
-//! (no `Icon::Pause` the way the old transport pill's icon did): it's a
-//! readout now, not a control that tells you what pressing it will do, and
-//! it carries no `on_press` of its own, so a click passes through to the
-//! status cluster's shared trigger exactly like every glyph beside it.
+//! with no service present — and otherwise a single glyph: `Icon::Play` while
+//! the shown player's `PlaybackStatus` is `Playing`, `Icon::Pause` while it is
+//! `Paused`. The color follows the element-scale rule in CLAUDE.md:
+//! `interaction.active` while playing, `text.primary` while paused — see
+//! [`Media::view`]'s own doc comment for why `interaction.active` is right
+//! here where `battery.rs`'s charging glyph needs `interaction.accent_text`
+//! instead. The shape changes with the state because in some themes the two
+//! colors are equal. The style guide describes a play glyph in both states;
+//! this module differs from it on purpose. The glyph shows the current state,
+//! not what pressing it will do: it is a readout, not a control, and it
+//! carries no `on_press` of its own, so a click passes through to the status
+//! cluster's shared trigger exactly like every glyph beside it.
 //!
 //! Title, artist, and the transport buttons all live in the quick-settings
 //! media row (`popovers::quick_settings::media_row`) — unaffected by this
@@ -221,8 +222,8 @@ impl NowPlaying {
         &self.artist
     }
 
-    /// Terracotta-glyph-or-not, per the one rule — see the module doc
-    /// comment's "one terracotta accent" note.
+    /// Whether the shown player is playing; picks the status glyph's icon
+    /// and color (see the module doc comment's "Design language" section).
     pub(crate) fn playing(&self) -> bool {
         self.playing
     }
@@ -257,19 +258,19 @@ impl Media {
     /// "renders nothing" contract every other status module gives an
     /// absent service.
     ///
-    /// One bare `Icon::Play` glyph, exactly like `battery`/`volume`'s bare
-    /// status icons: no button, no pill, no `on_press`. The glyph never
-    /// swaps to `Icon::Pause` the way the old transport pill's did — this
-    /// is a readout, not a control that previews what a click will do, so
-    /// only its *color* carries the state: `interaction.active` (this module's
-    /// one live, element-scale terracotta accent, per CLAUDE.md) while the
-    /// shown player's `PlaybackStatus` is `Playing`, the ordinary
-    /// `text.primary` ivory while `Paused`.
+    /// One bare glyph, exactly like `battery`/`volume`'s bare status icons:
+    /// no button, no pill, no `on_press`. Both its shape and its color carry
+    /// the state: `Icon::Play` in `interaction.active` (this module's one
+    /// live, element-scale accent, per CLAUDE.md) while the shown player's
+    /// `PlaybackStatus` is `Playing`, `Icon::Pause` in `text.primary` while
+    /// `Paused`.
     ///
     /// `interaction.active`, not `interaction.accent_text`: `battery.rs`'s
     /// charging glyph needs the accent *text* role because it's drawn with a
-    /// *stroke*, which needs a text's contrast — but `Icon::Play` is a solid
-    /// *filled* shape, the same class of thing as an active control's fill.
+    /// *stroke*, which needs a text's contrast — but `Icon::Play`, the only
+    /// icon drawn in this color, is a solid *filled* shape, the same class of
+    /// thing as an active control's fill. The stroked `Icon::Pause` is drawn
+    /// in `text.primary`.
     ///
     /// No button wrapping the glyph is what makes it a readout rather than
     /// a control: a bare `Svg` widget doesn't capture the click, so it
@@ -284,7 +285,9 @@ impl Media {
 
         let color = glyph_color(theme, now_playing.playing).into_iced();
 
-        icons::icon(Icon::Play, theme.sizes.icon_bar, color).into()
+        let glyph = glyph_icon(now_playing.playing);
+
+        icons::icon(glyph, theme.sizes.icon_bar, color).into()
     }
 
     /// The MPRIS D-Bus feed as an iced subscription. See `battery.rs`'s
@@ -295,10 +298,11 @@ impl Media {
     }
 }
 
-/// Which color the status glyph takes — this module's one live terracotta
-/// accent while the shown player is playing, the ordinary ivory role while
-/// paused. See [`Media::view`]'s doc comment for why the raw `accent` token
-/// (not `interaction.accent_text`) is the right one for a *filled* glyph.
+/// Which color the status glyph takes — this module's one live accent,
+/// `interaction.active`, while the shown player is playing, `text.primary`
+/// while paused. See [`Media::view`]'s doc comment for why
+/// `interaction.active` (not `interaction.accent_text`) is the right one for a
+/// *filled* glyph.
 ///
 /// Pure function of its arguments, unit-tested below — `view` only wires
 /// this into the rendered `Svg`, the same "logic here, wiring there" split
@@ -309,6 +313,16 @@ fn glyph_color(theme: &Theme, playing: bool) -> midgard::theme::Color {
         theme.ground(Chrome::Shell).interaction.active
     } else {
         theme.ground(Chrome::Shell).text.primary
+    }
+}
+
+/// Which icon the status glyph draws: the shape of the current state, so
+/// playing and paused differ even where their colors are equal.
+fn glyph_icon(playing: bool) -> Icon {
+    if playing {
+        Icon::Play
+    } else {
+        Icon::Pause
     }
 }
 
@@ -912,6 +926,14 @@ mod tests {
             glyph_color(&theme, false),
             theme.ground(Chrome::Shell).text.primary
         );
+    }
+
+    /// The two states must differ by shape, not only by color: in some themes
+    /// the live color equals the text color.
+    #[test]
+    fn glyph_shape_tells_playing_from_paused() {
+        assert_eq!(glyph_icon(true), Icon::Play);
+        assert_eq!(glyph_icon(false), Icon::Pause);
     }
 
     /// `view` renders nothing (a zero-sized `Space`) when there's no
