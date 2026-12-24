@@ -399,7 +399,7 @@ fn session_row<'a>(
 /// compacted can legitimately have *sent* more tokens than the window holds,
 /// and a bar overflowing its track would read as a bug rather than as the
 /// "this session is full" it actually means. Saturating arithmetic on the
-/// sum for the same defensive reason `phase_of` guards its divisor:
+/// sum for the same defensive reason the zero window is checked first:
 /// `u64::MAX`-shaped garbage on the wire should degrade, not panic.
 ///
 /// Pure function of its argument, unit-tested below.
