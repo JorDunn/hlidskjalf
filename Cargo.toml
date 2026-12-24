@@ -151,3 +151,10 @@ libc = "0.2"
 # already enables) yields a plain async `Stream` — which is exactly the shape
 # an iced subscription wants, with no extra thread to bridge.
 inotify = "0.11"
+
+[dev-dependencies]
+# Draws a widget with no window, so a test can put the pointer on a tray menu
+# row and read the pixels back. Versions match the `iced` line above; `png`
+# decodes the snapshot file that `iced_test` writes, its only way out.
+iced_test = "0.14"
+png = "0.18"

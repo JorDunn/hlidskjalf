@@ -136,6 +136,7 @@ use iced_layershell::reexport::{Anchor, KeyboardInteractivity, Layer};
 use iced_layershell::settings::{LayerShellSettings, Settings, StartMode};
 use iced_layershell::to_layer_message;
 use midgard::live::AppearanceEvent;
+use midgard::theme::PADDINGS;
 use midgard::{style, to_iced_theme, Chrome, Theme};
 use modules::antigravity::Antigravity;
 use modules::battery::Battery;
@@ -1067,7 +1068,8 @@ struct Panel {
     /// comment for why).
     clock: Clock,
     /// The bar's mark: a static glyph (see `Mark`'s doc comment) whose
-    /// *choice* of glyph — horns, notch, a user file, or none — comes from
+    /// *choice* of glyph — the woven or the plain Mannaz rune, horns, notch,
+    /// a user file, or none — comes from
     /// `panel.toml`'s `mark` directive, and whose click-to-launch command
     /// comes from the `launcher` directive, both resolved once at
     /// construction time into `Mark::new(config.mark.clone(),
@@ -2309,9 +2311,9 @@ impl Panel {
 
     /// The ledger bar's quick-settings trigger: the status cluster wrapped
     /// in a `bare`-styled button with the same geometry as the mark's
-    /// (`mark::Mark::view` — `panel_pill_clock` tall, half-height
-    /// horizontal padding), so hovering the cluster reveals the same
-    /// subtle pill the mark shows. This replaced what used to be an
+    /// (`mark::Mark::view` — `panel_pill_clock` tall, the library's
+    /// `pill_button` side padding), so hovering the cluster reveals the same
+    /// subtle fill the mark shows. This replaced what used to be an
     /// invisible `mouse_area` (a `popover_trigger` helper, since removed:
     /// both layouts' triggers are buttons now — Jordan, 2026-08-01: the
     /// cluster was clickable but nothing told you so). The islands
@@ -2362,7 +2364,7 @@ impl Panel {
             container(cluster).height(Fill).align_y(iced::Center),
         )
         .height(t.sizes.panel_pill_clock)
-        .padding([0.0, t.sizes.panel_pill_clock / 2.0])
+        .padding([0.0, PADDINGS.pill_button[1]])
         .style(style::button::bare(t, Chrome::Shell))
         .on_press(Message::Popover(popover::Message::Triggered(
             PopoverKind::QuickSettings,
@@ -2428,7 +2430,7 @@ impl Panel {
                 .align_y(iced::Center),
         )
         .height(t.sizes.panel_pill_clock)
-        .padding([0.0, t.sizes.panel_pill_clock / 2.0])
+        .padding([0.0, PADDINGS.pill_button[1]])
         .style(style::button::bare(t, Chrome::Shell))
         .on_press(Message::Popover(popover::Message::Triggered(
             PopoverKind::ClaudeUsage,
@@ -2448,7 +2450,7 @@ impl Panel {
             .align_y(iced::Center);
         container(
             button(content)
-                .padding([0.0, t.sizes.panel_pill / 2.0])
+                .padding([0.0, PADDINGS.pill_button[1]])
                 .height(Fill)
                 .style(style::button::bare(t, Chrome::Shell))
                 .on_press(Message::Popover(popover::Message::Triggered(
@@ -2474,7 +2476,7 @@ impl Panel {
                 .align_y(iced::Center),
         )
         .height(t.sizes.panel_pill_clock)
-        .padding([0.0, t.sizes.panel_pill_clock / 2.0])
+        .padding([0.0, PADDINGS.pill_button[1]])
         .style(style::button::bare(t, Chrome::Shell))
         .on_press(Message::Popover(popover::Message::Triggered(
             PopoverKind::AntigravityUsage,
@@ -2493,7 +2495,7 @@ impl Panel {
             .align_y(iced::Center);
         container(
             button(content)
-                .padding([0.0, t.sizes.panel_pill / 2.0])
+                .padding([0.0, PADDINGS.pill_button[1]])
                 .height(Fill)
                 .style(style::button::bare(t, Chrome::Shell))
                 .on_press(Message::Popover(popover::Message::Triggered(
@@ -2554,7 +2556,7 @@ impl Panel {
     fn notifications_island_pill(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let content = container(self.module_view(config::ModuleName::Notifications))
-            .padding([0.0, t.sizes.panel_pill / 2.0])
+            .padding([0.0, PADDINGS.pill_button[1]])
             .height(Fill)
             .align_y(iced::Center);
         container(
@@ -2786,28 +2788,16 @@ impl Panel {
         // ink at `radius.control`, and `main`'s layer-shell margins are what
         // inset the surface from the screen edges (see there).
         .style(style::container::bar_pill(t, Chrome::Shell))
-        // Horizontal padding = half the height *difference* between the
-        // bar and `panel_pill_clock`, not the bar's full rounded-end
-        // radius (half its height), because both ends now lead with a
-        // pill-shaped hit area of exactly that height — the mark's button
-        // on the left (`mark::Mark::view`), the status cluster's
-        // quick-settings button on the right (`status_cluster_trigger`) —
-        // and a smaller pill can tuck *into* a bigger pill's rounded end
-        // concentrically: inset by half the height difference, the two
-        // caps share a centre and the gap between their curves is that
-        // same half-difference all the way around — exactly the 8px those
-        // hit pills already get above and below them (Jordan, 2026-08-01:
-        // the old full-radius inset read as extra dead space outside the
-        // mark's hit area). The full radius would be needed again only for
-        // *square*-cornered content right at the bar's end; everything
-        // this bar can lead with is either pill-shaped (the hit-area
-        // buttons themselves) or small enough (a bare 15px glyph, centred)
-        // to clear the semicircle at this inset with room to spare.
-        // `config.height(t)`
-        // rather than the `panel_bar` token so the inset tracks the real
-        // geometry when `panel.toml` sets a custom `height` (the two agree
-        // at the default). This is *not* `config.margin` any more: that
-        // knob became the surface's inset from the screen edge (`main`),
+        // Horizontal padding = half the height difference between the bar
+        // and `panel_pill_clock`. Both ends lead with a hit area of that
+        // height (the mark's button on the left, the status cluster's on the
+        // right), so this gives it the same 8px at the end as it has above
+        // and below, whatever shape the theme draws (Jordan, 2026-08-01: a
+        // larger inset read as dead space outside the mark's hit area).
+        // `config.height(t)` rather than the `panel_bar` token so the inset
+        // tracks the real geometry when `panel.toml` sets a custom `height`
+        // (the two agree at the default). This is *not* `config.margin`:
+        // that knob is the surface's inset from the screen edge (`main`),
         // not padding inside the bar.
         .padding([
             0.0,
@@ -3029,7 +3019,7 @@ impl Panel {
                     pills.push(
                         container(
                             button(cluster)
-                                .padding([0.0, t.sizes.panel_pill / 2.0])
+                                .padding([0.0, PADDINGS.pill_button[1]])
                                 .height(Fill)
                                 .style(style::button::bare(t, Chrome::Shell))
                                 .on_press(Message::Popover(popover::Message::Triggered(
@@ -3076,17 +3066,16 @@ impl Panel {
     /// `radius.control` the ledger bar wears (Jordan, 2026-08-01: the islands
     /// match the ledger panel; the translucent scrim treatment is retired
     /// for the resting panel and kept for overlay states only — recorded in
-    /// the style guide's scrims section). Zero local styling. Horizontal
-    /// padding is half the pill's height for the same reason as the ledger
-    /// bar's: that *is* the radius the rounded ends actually curve at (iced
-    /// clamps `radius.control`'s 999 to half the height), so it is the closest
-    /// content can sit without being sliced by the curve.
+    /// the style guide's scrims section). Zero local styling. The corner
+    /// radius is the theme's `radius.control`, which is fully round in
+    /// Classic and square in Index, so the side padding does not follow the
+    /// curve: it is the library's `pill_button` padding in every theme.
     ///
-    /// The mark is the one differently-shaped pill: the concept draws it as
-    /// a *circle* (a launcher button, not a readout), so instead of hugging
-    /// its content plus padding it is pinned to `panel_pill` wide — equal to
-    /// the pill height, which `radius.control` then closes into a circle, the
-    /// same width-equals-height trick the strip's rest dashes use. In
+    /// The mark is the one differently-shaped pill: it is a launcher button,
+    /// not a readout, so instead of hugging its content plus padding it is
+    /// pinned to `panel_pill` wide — equal to the pill height. That makes a
+    /// square target, which `radius.control` closes into a circle where the
+    /// theme's controls are round. In
     /// islands style the module's own view is a `Fill`-sized bare button
     /// (see `Mark::view`), so the whole of this circle is the launcher's
     /// hit target and its hover tint paints exactly over the circle's ink
@@ -3109,7 +3098,7 @@ impl Panel {
             // media is now a status-cluster glyph, rendered through
             // `island_view`'s Right arm rather than through this per-module
             // pill at all (see `modules::media`'s doc comment).
-            _ => pill.padding([0.0, t.sizes.panel_pill / 2.0]).into(),
+            _ => pill.padding([0.0, PADDINGS.pill_button[1]]).into(),
         }
     }
 }

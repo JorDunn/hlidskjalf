@@ -97,16 +97,6 @@
 //!
 //! # Flagged: no dedicated `libmidgard` tokens for this popover
 //!
-//! - **The row hover/press style** ([`row_style`]) is built by hand from the
-//!   same tokens `style::button::bare`/`active` read
-//!   (`interaction.active`/`interaction.on_active`/`text.primary`/
-//!   `text.disabled`), because neither of those two helpers is "quiet at rest, terracotta on
-//!   hover only" — `bare` never turns terracotta, `active` is terracotta at
-//!   rest. Per CLAUDE.md ("if a needed style doesn't exist, add it to
-//!   libmidgard — don't restyle locally") this is a candidate for
-//!   promotion (`style::button::selectable`, say) rather than a permanent
-//!   local fixture — flagged, not promoted, since this is its only
-//!   consumer today.
 //! - **The separator's reserved vertical space** reuses `sizes.island_gap`
 //!   (10, the closest existing "gap between things" token) rather than a
 //!   dedicated `sizes.popover_separator_gap` — [`separator`]'s doc comment.
@@ -143,9 +133,8 @@ use std::collections::HashSet;
 use iced::futures::channel::mpsc;
 use iced::futures::stream::StreamExt;
 use iced::futures::{SinkExt, Stream};
-use iced::widget::button::Status as ButtonStatus;
 use iced::widget::{button, column, container, row, rule, scrollable, text};
-use iced::{Background, Border, Color, Element, Fill, Subscription};
+use iced::{Element, Fill, Subscription};
 use midgard::convert::ColorExt;
 use midgard::{style, Chrome, Theme};
 use zbus::Connection;
@@ -419,8 +408,7 @@ pub fn view<'a>(theme: &Theme, state: &'a TrayMenuState) -> Element<'a, crate::M
         // out of the rows' width. The scrollable's inner container (above)
         // gives the missing `popover_padding - pill_gap` back to the
         // *content*, so rows keep symmetric margins whether or not the rail
-        // is showing. The vertical margins keep the full-height rail clear
-        // of the popover's rounded corners.
+        // is showing.
         .padding(iced::padding::all(theme.sizes.popover_padding).right(theme.sizes.pill_gap))
         .width(Fill)
         .height(Fill)
@@ -507,8 +495,9 @@ fn separator<'a>(theme: &Theme) -> Element<'a, crate::Message> {
 }
 
 /// One clickable (or disabled) row: an optional leading toggle mark, the
-/// label, and an optional trailing submenu arrow, wrapped in a `button`
-/// styled by [`row_style`].
+/// label, and an optional trailing submenu arrow, wrapped in a `button` in
+/// the library's `menu_row` style (quiet at rest, the selection fill under the
+/// pointer).
 fn row_view<'a>(theme: &Theme, node: &'a MenuNode, expanded: bool) -> Element<'a, crate::Message> {
     let text_size = theme.typography.roles.bar.size;
     let gap = theme.sizes.bar_icon_gap;
@@ -525,18 +514,13 @@ fn row_view<'a>(theme: &Theme, node: &'a MenuNode, expanded: bool) -> Element<'a
         } else {
             ""
         };
-        let color = if on {
-            theme.ground(Chrome::Shell).interaction.active
-        } else {
-            theme.ground(Chrome::Shell).text.secondary
-        };
-        children.push(text(glyph).size(text_size).color(color.into_iced()).into());
+        children.push(text(glyph).size(text_size).into());
     }
 
-    // The label and the arrow set no color of their own, so they inherit the
-    // one `row_style` picks for the button's status. A fixed color would
-    // vanish under the pointer in a theme whose active fill *is* its text
-    // color, as Index's is.
+    // The mark, the label and the arrow set no color of their own, so they
+    // inherit the one `menu_row` picks for the button's status. A fixed color
+    // would vanish under the pointer in a theme whose selection fill *is*
+    // that color.
     children.push(text(node.label.clone()).size(text_size).width(Fill).into());
 
     if node.has_submenu {
@@ -556,7 +540,7 @@ fn row_view<'a>(theme: &Theme, node: &'a MenuNode, expanded: bool) -> Element<'a
         .width(Fill)
         .height(theme.sizes.list_row)
         .padding(iced::padding::horizontal(theme.sizes.pill_gap))
-        .style(row_style(theme, node.enabled));
+        .style(style::button::menu_row(theme, Chrome::Shell, node.enabled));
 
     if node.enabled {
         let message = if node.has_submenu {
@@ -567,61 +551,6 @@ fn row_view<'a>(theme: &Theme, node: &'a MenuNode, expanded: bool) -> Element<'a
         element.on_press(message).into()
     } else {
         element.into()
-    }
-}
-
-/// A menu row's own style: quiet (no fill) at rest, terracotta with an
-/// ivory label on hover/press — the one rule's "selected" case, read
-/// literally for a list row (the item the pointer is over is the one about
-/// to be activated). Disabled rows never receive a hover/press status at
-/// all (no `.on_press` means iced reports `Status::Disabled`
-/// unconditionally — verified against `iced_widget-0.14.2/src/button.rs`,
-/// the same fact `quick_settings::toggle_grid` already leans on), so the
-/// `enabled` parameter only has to pick the *resting* label color.
-///
-/// Not one of `midgard::style::button`'s four variants: `bare` never
-/// turns terracotta on hover, and `active` is terracotta *at rest* (an
-/// always-on state, not a transient one), so neither expresses "quiet
-/// until hovered". Built directly from the same token fields those helpers
-/// read (`interaction.active`/`.on_active`, `text.primary`/`.disabled`) —
-/// per CLAUDE.md, this is a flagged `libmidgard` candidate
-/// (`style::button::selectable`, say), not a permanent local fixture; see
-/// the module doc comment's flagged-gaps section.
-///
-/// Built fresh per row (not hoisted and shared) for the same reason
-/// `quick_settings.rs`'s `cell`/`transport` closures are — see that
-/// module's gotcha 1: the returned `impl Fn` closure has no `Copy`/`Clone`
-/// impl, and `button::style` takes it by value, so a single instance
-/// couldn't be reused across a list of rows anyway.
-fn row_style(theme: &Theme, enabled: bool) -> impl Fn(&iced::Theme, ButtonStatus) -> button::Style {
-    let radius = theme.geometry.radius.selection;
-    let accent = theme.ground(Chrome::Shell).interaction.active.into_iced();
-    let on_accent = theme
-        .ground(Chrome::Shell)
-        .interaction
-        .on_active
-        .into_iced();
-    let rest_color = if enabled {
-        theme.ground(Chrome::Shell).text.primary.into_iced()
-    } else {
-        theme.ground(Chrome::Shell).text.disabled.into_iced()
-    };
-
-    move |_, status| {
-        let (background, text_color) = match status {
-            ButtonStatus::Hovered | ButtonStatus::Pressed => (Some(accent), on_accent),
-            ButtonStatus::Active | ButtonStatus::Disabled => (None, rest_color),
-        };
-        button::Style {
-            background: background.map(Background::Color),
-            text_color,
-            border: Border {
-                color: Color::TRANSPARENT,
-                width: 0.0,
-                radius: radius.into(),
-            },
-            ..button::Style::default()
-        }
     }
 }
 
@@ -688,19 +617,104 @@ mod tests {
     use super::*;
     use midgard::theme::Mode;
 
-    /// The row under the pointer reads in every theme: its label (which
-    /// inherits this style's text color) is never the color of its fill.
+    /// Draw one row, put the pointer on it, and return its RGBA pixels.
+    fn hovered_row_pixels(theme: &Theme, node: &MenuNode, name: &str) -> Vec<u8> {
+        let size = iced::Size::new(theme.sizes.menu_width, theme.sizes.list_row);
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            size,
+            row_view(theme, node, false),
+        );
+        ui.point_at(iced::Point::new(size.width / 2.0, size.height / 2.0));
+        let snapshot = ui.snapshot(&iced::Theme::Dark).expect("the row draws");
+
+        // `matches_image` writes the file when it is missing, which is the
+        // one way to get at a snapshot's pixels.
+        let directory =
+            std::env::temp_dir().join(format!("saola-panel-row-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        assert!(snapshot
+            .matches_image(directory.join("row"))
+            .expect("the snapshot saves"));
+        let written = std::fs::read_dir(&directory)
+            .expect("the snapshot directory exists")
+            .next()
+            .expect("one file was written")
+            .expect("the entry reads")
+            .path();
+        let file = std::io::BufReader::new(std::fs::File::open(written).expect("it opens"));
+        let mut reader = png::Decoder::new(file).read_info().expect("a PNG");
+        let mut pixels = vec![0; reader.output_buffer_size().expect("it fits in memory")];
+        reader.next_frame(&mut pixels).expect("one frame");
+        let _ = std::fs::remove_dir_all(&directory);
+        pixels
+    }
+
+    /// Whether anything in the picture is drawn in `color`, give or take the
+    /// rounding of anti-aliasing.
+    fn shows(pixels: &[u8], color: midgard::theme::Color) -> bool {
+        let want = color.into_iced().into_rgba8();
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| (0..3).all(|i| pixel[i].abs_diff(want[i]) <= 16))
+            .count()
+            >= 4
+    }
+
+    /// Everything on the row under the pointer reads in every theme. Each row
+    /// here draws one thing only, so a part given a color of its own cannot
+    /// hide behind the others.
     #[test]
-    fn a_hovered_rows_label_differs_from_its_fill_in_every_theme() {
+    fn every_part_of_a_hovered_row_is_drawn_in_the_selected_text_color() {
+        let label = MenuNode {
+            label: "MMMM".to_string(),
+            ..node(1)
+        };
+        let check = MenuNode {
+            toggle_type: ToggleType::Checkmark,
+            toggle_state: ToggleState::On,
+            ..node(2)
+        };
+        let radio = MenuNode {
+            toggle_type: ToggleType::Radio,
+            toggle_state: ToggleState::On,
+            ..node(3)
+        };
+        let submenu = MenuNode {
+            has_submenu: true,
+            ..node(4)
+        };
+
         for theme in [
             Theme::index(Mode::Light),
             Theme::index(Mode::Dark),
             Theme::classic(Mode::Light),
             Theme::classic(Mode::Dark),
         ] {
-            let style = row_style(&theme, true)(&iced::Theme::Dark, ButtonStatus::Hovered);
-            let fill = style.background.expect("a hovered row is filled");
-            assert_ne!(fill, Background::Color(style.text_color), "{}", theme.name);
+            let ground = theme.ground(Chrome::Shell);
+            for (part, node) in [
+                ("label", &label),
+                ("check mark", &check),
+                ("radio mark", &radio),
+                ("submenu arrow", &submenu),
+            ] {
+                let name = format!("{}-{:?}-{}", theme.name, theme.mode, node.id);
+                let pixels = hovered_row_pixels(&theme, node, &name);
+                assert!(
+                    shows(&pixels, ground.interaction.selection),
+                    "{} {:?}: the hovered row is not filled",
+                    theme.name,
+                    theme.mode,
+                );
+                assert!(
+                    shows(&pixels, ground.interaction.on_selection),
+                    "{} {:?}: the {part} cannot be seen on a hovered row",
+                    theme.name,
+                    theme.mode,
+                );
+            }
         }
     }
 

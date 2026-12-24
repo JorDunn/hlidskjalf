@@ -84,9 +84,9 @@ mod watcher;
 use iced::mouse::ScrollDelta;
 use iced::widget::text::Wrapping;
 use iced::widget::{container, image, mouse_area, row, svg, text, Space};
-use iced::{Border, Element, Subscription, Task};
+use iced::{Element, Subscription, Task};
 use midgard::convert::ColorExt;
-use midgard::{Chrome, Theme};
+use midgard::{style, Chrome, Theme};
 
 use item::{ItemStatus, TrayIcon, TrayItem};
 
@@ -221,15 +221,11 @@ fn item_element<'a>(theme: &Theme, item: &'a TrayItem) -> Element<'a, Message> {
     // rather than silently falling through as "looks like Active".
     let glyph = match item.status() {
         ItemStatus::NeedsAttention => {
-            let accent = theme.ground(Chrome::Shell).interaction.active.into_iced();
-            let radius = theme.geometry.radius.control;
+            // The library's accent ring, at the radius every control wears.
+            let ring = style::accent_ring(theme, Chrome::Shell, theme.geometry.radius.control);
             container(glyph)
                 .style(move |_: &iced::Theme| container::Style {
-                    border: Border {
-                        color: accent,
-                        width: 2.0,
-                        radius: radius.into(),
-                    },
+                    border: ring,
                     ..container::Style::default()
                 })
                 .into()
