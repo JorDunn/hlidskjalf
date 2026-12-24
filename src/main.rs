@@ -7,7 +7,7 @@
 //! the bar clear of the screen and lets `style::container::bar_pill` shape
 //! its ends with the theme's `radius.control`. It anchors to the top edge by default
 //! (or the
-//! bottom edge with `panel.toml`'s `edge = "bottom"` — see "Stage 14" below),
+//! bottom edge with `config.toml`'s `edge = "bottom"` — see "Stage 14" below),
 //! reserving an exclusive zone so tiled windows sit beside it. Stage 3 lays
 //! the bar out ledger-style — left / center
 //! (clock) / right — per the Architecture section of `PLAN.md`; Stages 4-5
@@ -44,8 +44,8 @@
 //! `--bottom` is gone. `main` now loads [`config::PanelConfig`] once, before
 //! the daemon even starts, and reads `edge`/`height` off it to build the
 //! same `Anchor`/`LayerShellSettings` this stage 13 built from a CLI flag —
-//! `edge = "bottom"` in `panel.toml` is the only way to flip the bar now (see
-//! `config`'s module doc comment for the full resilience story: an absent
+//! `edge = "bottom"` in the `[panel]` table of `config.toml` is the only way to
+//! flip the bar now (see `config`'s module doc comment for the full resilience story: an absent
 //! or malformed config degrades to exactly today's hardcoded layout, never
 //! a crash). The module lists (`left`/`center`/`right`) replace the hardcoded regions in
 //! `Panel::bar_view` via `Panel::module_view`'s name → view mapping.
@@ -58,7 +58,7 @@
 //!
 //! # Stage 15: two layouts, one seam
 //!
-//! `style = "islands"` in `panel.toml` swaps the single ledger bar for the
+//! `style = "islands"` in `config.toml` swaps the single ledger bar for the
 //! spec's default panel style: **three** free-standing solid
 //! clusters floating over the wallpaper — since 2026-08-01 all drawn on
 //! **one** full-width layer-shell surface, the islands strip, as stacked
@@ -118,14 +118,12 @@
 //!   of why the three surfaces became one strip (see [`IslandKind`]).
 
 mod config;
-mod config_watch;
 mod icons;
 mod modules;
 mod popover;
 mod popovers;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use iced::alignment::Horizontal;
@@ -159,22 +157,19 @@ fn main() -> iced_layershell::Result {
     // file → today's hardcoded layout, never a crash). Command-line flags
     // (`--ledger`/`--islands`, `--top`/`--bottom`, `--config-dir`) then
     // override the file — a testing convenience, so switching modes doesn't
-    // require editing `panel.toml` (see `config::CliOverrides`). The flags
+    // require editing `config.toml` (see `config::CliOverrides`). The flags
     // are parsed into a value of their own (rather than applied and
-    // forgotten) because the config is no longer read exactly once:
-    // `config_watch` re-reads `panel.toml` whenever it changes on disk, and
-    // the reload arm in `Panel::update` needs the boot flags in hand to
-    // keep them winning over the file on every reload, not just the first
-    // read.
+    // forgotten) because the settings can change while the panel runs, and
+    // the reload arm in `Panel::update` needs the boot flags in hand to keep
+    // them winning over the file on every reload, not just the first read.
     //
-    // The *path* is resolved exactly once, here, and threaded to both of
-    // its consumers — the boot load below and the `config_watch`
-    // subscription (via `Panel`) — so the loader and the watcher cannot
-    // disagree about which file is the config. `--config-dir` heads the
-    // resolution chain (then `$SAOLA_CONFIG_DIR`, then XDG — see
-    // `config::PanelConfig::resolve_path`), which is why the flags must be
-    // parsed *before* the load, unlike the style/edge overrides applied
-    // after it: this flag decides where the config is, not what's in it.
+    // The *file* is chosen exactly once, by the `ConfigFile` below, and
+    // `Panel` gets that same value for its live-reload subscription — so the
+    // first read and the watcher cannot disagree about which file it is.
+    // `--config-dir` replaces the Midgard config folder, which is why the
+    // flags must be parsed *before* the load, unlike the style/edge overrides
+    // applied after it: this flag decides where the config is, not what's in
+    // it.
     let cli = config::CliOverrides::parse(std::env::args().skip(1));
 
     // `--help` wins over everything: print the flag reference and exit
@@ -185,8 +180,14 @@ fn main() -> iced_layershell::Result {
         return Ok(());
     }
 
-    let config_path = config::PanelConfig::resolve_path(cli.config_dir.as_deref());
-    let mut config = config::PanelConfig::load(config_path.as_deref());
+    if let Some(warning) = config::leftover_file_warning(cli.config_dir.as_deref()) {
+        eprintln!("{warning}");
+    }
+    let config_file = config::ConfigFile::open(cli.config_dir.as_deref());
+    for line in config_file.startup_report() {
+        eprintln!("{line}");
+    }
+    let mut config = config_file.settings().config.clone();
     cli.apply(&mut config);
 
     // The theme, read here for the values `main` needs before the
@@ -234,7 +235,7 @@ fn main() -> iced_layershell::Result {
     // handoff for the exact trait shapes), and a closure is what lets
     // `config`/`theme` (read from the environment/filesystem here in
     // `main`, where doing so is straightforward) reach `Panel::new` without
-    // `Panel` re-reading `panel.toml` itself on every boot. `namespace`,
+    // `Panel` re-reading `config.toml` itself on every boot. `namespace`,
     // `update`, `subscription` and every `Settings` field besides
     // `default_font` are unchanged from Stage 13.
     //
@@ -252,14 +253,14 @@ fn main() -> iced_layershell::Result {
     // starts, without needing a "have I spawned them yet?" flag on `Panel`
     // or a first-frame hook. See `Panel::spawn_boot_surfaces`.
     daemon(
-        // `cli` and `config_path` ride along as clones so the reload arm
+        // `cli` and `config_file` ride along as clones so the reload arm
         // can re-apply the boot flags and the watcher can follow the
-        // resolved path — see the comment where they were derived above.
+        // same file — see the comment where they were derived above.
         move || {
             Panel::new(
                 config.clone(),
                 cli.clone(),
-                config_path.clone(),
+                config_file.clone(),
                 theme.clone(),
             )
             .boot()
@@ -334,13 +335,13 @@ fn boot_theme_error() -> Option<midgard::theme::ThemeError> {
 }
 
 /// The stderr line for a theme that could not be loaded, in the shape the
-/// `panel.toml` warnings have: what is wrong, then what the panel does.
+/// `config.toml` warnings have: what is wrong, then what the panel does.
 fn refused_theme_warning(error: &midgard::theme::ThemeError, outcome: &str) -> String {
     format!("saola-panel: the selected theme cannot be used ({error}) — {outcome}")
 }
 
 /// The geometry of one layer-shell surface: everything the wlr-layer-shell
-/// protocol needs to place it, derived from tokens and `panel.toml` alone.
+/// protocol needs to place it, derived from tokens and `config.toml` alone.
 ///
 /// This exists because the same numbers are needed in two places that cannot
 /// share a code path: `main` fills an [`LayerShellSettings`] for the surface
@@ -453,7 +454,7 @@ impl SurfaceGeometry {
     ///
     /// The strip is read back from the panel's own [`SurfaceGeometry`]
     /// (via [`initial_role`]) rather than re-derived from tokens, so a
-    /// `height` knob in `panel.toml` moves the popover with the panel, and
+    /// `height` knob in `config.toml` moves the popover with the panel, and
     /// the gap is clamped at 0 so no configuration can make the popover
     /// climb back over its trigger.
     ///
@@ -471,7 +472,7 @@ impl SurfaceGeometry {
     /// (20) in both styles since the islands margins were matched to the
     /// ledger's — which lines the popover's right edge up with the end of
     /// the panel it hangs from. It also means a user who moves the panel
-    /// with `margin` in `panel.toml` moves the popover with it. (If
+    /// with `margin` in `config.toml` moves the popover with it. (If
     /// libmidgard ever grows a dedicated `popover_margin` token, this is
     /// the line to change.)
     fn of(role: SurfaceRole, config: &config::PanelConfig, theme: &Theme) -> Self {
@@ -559,7 +560,7 @@ impl SurfaceGeometry {
                 // `panel_bar` (48). `config.height` can't be used directly:
                 // it resolves an absent knob to `panel_bar` for *both*
                 // styles. Reading the `Option` here keeps an explicit
-                // `height = 52` in `panel.toml` working while defaulting to
+                // `height = 52` in `config.toml` working while defaulting to
                 // the islands token.
                 config.height.unwrap_or(theme.sizes.panel_pill),
                 // Islands share the ledger bar's insets as of 2026-08-01
@@ -900,14 +901,14 @@ enum Message {
     /// off on the trigger click; handled by storing the result while that
     /// popover is still the open one.
     ClaudeUsage(popovers::claude_usage::Message),
-    /// Wraps [`config_watch::Message`] — `panel.toml` changed on disk and the
-    /// watcher worker re-parsed it (inotify is the signal; see that module's
-    /// doc comment for the watch-the-directory and debounce mechanics). The
-    /// payload is the whole new [`config::PanelConfig`], parsed off the UI
-    /// thread; the reload arm in `Panel::update` is what re-applies it to
-    /// the running panel — config-fed module state and the live layer-shell
-    /// geometry of the panel surface. It never touches the theme.
-    Config(config_watch::Message),
+    /// Wraps [`midgard_config::Event`]: the `[panel]` table of `config.toml`
+    /// changed on disk, or the file can no longer be read or followed. New
+    /// settings arrive whole, already parsed off the UI thread (see
+    /// [`config::ConfigFile::subscription`]); `Panel::follow_config` is what
+    /// re-applies them to the running panel — config-fed module state and the
+    /// live layer-shell geometry of the panel surface. It never touches the
+    /// theme.
+    Config(midgard_config::Event<config::PanelSettings>),
     /// Wraps [`AppearanceEvent`]: the Midgard theme changed (another theme
     /// was selected, its file was edited, or the system switched between
     /// light and dark), or the new selection could not be loaded. The only
@@ -998,7 +999,7 @@ enum SurfaceRole {
 /// it rides in [`IslandKind::Right`] as its own pill — pulled out of the
 /// status cluster by `Panel::right_region_split` exactly as the tray and the
 /// two agent modules are, which is all the separation one glyph earns. A
-/// dedicated fourth island would need a `panel.toml` list of its own to say
+/// dedicated fourth island would need a `config.toml` list of its own to say
 /// what goes in it (see the naming note below), and one bell does not justify
 /// that plumbing. Nothing here forecloses it: it would arrive as one more
 /// variant on this enum plus one more layer in `Panel::islands_view` and an
@@ -1006,7 +1007,7 @@ enum SurfaceRole {
 ///
 /// The variants are named for **position, not payload**, because that is what
 /// the config actually configures: each one maps 1:1 onto one of
-/// `panel.toml`'s `left` / `center` / `right` module lists (Stage 14), so the
+/// `config.toml`'s `left` / `center` / `right` module lists (Stage 14), so the
 /// island grouping is whatever the user's config says and there is no second
 /// copy of the module lists anywhere in this file. A dedicated notifications
 /// island would come with its own list — which is the one piece of config
@@ -1032,11 +1033,11 @@ struct Panel {
     /// The live Midgard theme — the single source of every color and size on
     /// the bar. Starts as `midgard::live::initial()` and is replaced whole by
     /// the `Message::Appearance` arm in [`Panel::update`], nowhere else: a
-    /// `panel.toml` reload leaves it alone. Every `view` reads it afresh, so
+    /// `config.toml` reload leaves it alone. Every `view` reads it afresh, so
     /// the swap is the whole restyle, except for the one module that keeps a
     /// copy of a theme value ([`WindowTitle::set_theme`]).
     theme: Arc<Theme>,
-    /// The parsed `panel.toml` config, loaded at boot (Stage 14) and swapped
+    /// The parsed `config.toml` config, loaded at boot (Stage 14) and swapped
     /// wholesale by a live reload (the `Message::Config` arm). Read
     /// by `Panel::bar_view`/`Panel::module_view` for the module lists;
     /// `theme`/`edge`/`height`/`margin` were already consumed in
@@ -1051,28 +1052,27 @@ struct Panel {
     /// The command-line flags `main` parsed at boot, kept so a live config
     /// reload can re-apply them on top of the freshly read file — `cargo run
     /// -- --islands` must keep meaning Islands across every reload of a
-    /// `panel.toml` that says `style = "ledger"`, the same precedence the boot
+    /// `config.toml` that says `style = "ledger"`, the same precedence the boot
     /// read had. (The flags themselves can't change mid-process: argv is
     /// fixed at exec time, so storing the parsed value is exact, not a
     /// cache that could go stale.)
     cli: config::CliOverrides,
-    /// Where `panel.toml` lives, as `main` resolved it once at boot
-    /// (`config::PanelConfig::resolve_path`: `--config-dir` >
-    /// `$SAOLA_CONFIG_DIR` > the XDG chain). Held only so
-    /// [`Panel::subscription`] can hand it to the `config_watch` worker —
-    /// the boot load already happened in `main` — and `None` (nothing in
-    /// the chain resolved: no flag, no vars, no `$HOME`) means no watch
-    /// subscription at all, the same "no config is possible here"
-    /// environment the loader treats as pure defaults. Stable for the
-    /// process's life for the same argv-and-env-are-fixed reason `cli` is.
-    config_path: Option<PathBuf>,
+    /// The shared `config.toml` as `main` opened it at boot. Held only so
+    /// [`Panel::subscription`] can follow that same file — the boot load
+    /// already happened in `main`. Never replaced: which file is read is
+    /// decided by argv and the environment, and both are fixed for the
+    /// process's life, like `cli`.
+    config_file: config::ConfigFile,
+    /// The warnings the current settings came with, so that a reload reports
+    /// only the ones that are new.
+    config_warnings: Vec<String>,
     /// The clock module's state (currently empty — see `Clock`'s doc
     /// comment for why).
     clock: Clock,
     /// The bar's mark: a static glyph (see `Mark`'s doc comment) whose
     /// *choice* of glyph — the woven or the plain Mannaz rune, horns, notch,
     /// a user file, or none — comes from
-    /// `panel.toml`'s `mark` directive, and whose click-to-launch command
+    /// `config.toml`'s `mark` directive, and whose click-to-launch command
     /// comes from the `launcher` directive, both resolved once at
     /// construction time into `Mark::new(config.mark.clone(),
     /// config.launcher.clone())` below.
@@ -1211,23 +1211,24 @@ struct Panel {
 impl Panel {
     /// Boot. `config`/`cli`/`theme` are threaded in from `main`'s closure
     /// (see the `daemon(move || Panel::new(..), ..)` call) rather than each
-    /// re-derived here, so `panel.toml` is read exactly once per *boot* —
+    /// re-derived here, so `config.toml` is read exactly once per *boot* —
     /// `main` already needed `config`/`theme` before this point to size the
     /// layer-shell surface, and re-parsing the file a second time here
     /// would risk observing a different config if it changed between the
     /// two reads (unlikely in practice, since both happen within the same
-    /// boot, but needless). Later reads are deliberate: the `config_watch`
-    /// worker re-parses the file each time it changes on disk, and the
-    /// `Message::Config` arm below applies the result.
+    /// boot, but needless). Later reads are deliberate: `config_file` is
+    /// followed from [`Panel::subscription`], and the `Message::Config` arm
+    /// below applies what it reports.
     fn new(
         config: config::PanelConfig,
         cli: config::CliOverrides,
-        config_path: Option<PathBuf>,
+        config_file: config::ConfigFile,
         theme: Arc<Theme>,
     ) -> Self {
         Self {
             cli,
-            config_path,
+            config_warnings: config_file.settings().warnings.clone(),
+            config_file,
             mark: Mark::new(config.mark.clone(), config.launcher.clone()),
             launcher_child: None,
             clock: Clock,
@@ -1642,13 +1643,11 @@ impl Panel {
                 self.popovers.closed(id);
                 Task::none()
             }
-            // `panel.toml` changed on disk: the watcher already read and
-            // parsed it (see `config_watch`); this arm's job is to make the
-            // running panel *match* the new config — the live counterpart of
-            // everything `main` + `Panel::new` derived from the boot read.
-            Message::Config(config_watch::Message::Reloaded(new_config)) => {
-                self.reload_config(new_config)
-            }
+            // `config.toml` changed on disk: the watcher already read and
+            // parsed it, so what is left is to make the running panel *match*
+            // the new settings — the live counterpart of everything `main` +
+            // `Panel::new` derived from the boot read.
+            Message::Config(event) => self.follow_config(event),
             Message::Appearance(event) => {
                 self.follow_theme(event);
                 Task::none()
@@ -1713,7 +1712,7 @@ impl Panel {
                 // whitespace-separated token is the program,
                 // everything after is its arguments verbatim. It cannot run
                 // `sh -c "…"` semantics (pipes, quoted arguments containing
-                // spaces, `$HOME` expansion, …); `panel.toml`'s `launcher`
+                // spaces, `$HOME` expansion, …); `config.toml`'s `launcher`
                 // directive is documented as a plain argv list for exactly
                 // this reason. Good enough for `"fuzzel"` or `"wofi --show
                 // drun"`; a user who needs a shell pipeline can always point
@@ -1802,7 +1801,7 @@ impl Panel {
     }
 
     /// Take a new live theme, or report why the selected one was refused and
-    /// keep the current one (the same rule as a `panel.toml` that doesn't
+    /// keep the current one (the same rule as a `config.toml` that doesn't
     /// parse).
     ///
     /// No surface has to be touched: the layer-shell geometry depends on
@@ -1826,7 +1825,33 @@ impl Panel {
         }
     }
 
-    /// Make the running panel match a freshly reloaded `panel.toml` — the
+    /// Take new settings, or report why the file was refused and keep the
+    /// current ones: a typo in the middle of an edit must not reset the bar.
+    fn follow_config(
+        &mut self,
+        event: midgard_config::Event<config::PanelSettings>,
+    ) -> Task<Message> {
+        match event {
+            midgard_config::Event::Changed(settings) => {
+                for line in config::new_warnings(&self.config_warnings, &settings.warnings) {
+                    eprintln!("{line}");
+                }
+                self.config_warnings = settings.warnings;
+                self.reload_config(settings.config)
+            }
+            midgard_config::Event::Error(error) => {
+                eprintln!(
+                    "{}",
+                    config::refused_file_warning(&error, "keeping the current settings")
+                );
+                Task::none()
+            }
+            // The library may add kinds of events later (`non_exhaustive`).
+            _ => Task::none(),
+        }
+    }
+
+    /// Make the running panel match a freshly reloaded `config.toml` — the
     /// live counterpart of everything `main` + [`Panel::new`] derived from
     /// the boot read, in the same order.
     ///
@@ -1862,18 +1887,18 @@ impl Panel {
     ///    than teaching every popover to migrate; reopening is one click.
     ///
     /// The theme is not on that list, and is deliberately not touched here:
-    /// it follows `midgard::live`, not `panel.toml` (see
+    /// it follows `midgard::live`, not `config.toml` (see
     /// [`Self::follow_theme`]).
     ///
     /// CLI flags are re-applied first — `self.cli` outranks the file on
     /// every read, not just the boot one (see that field's doc comment).
     fn reload_config(&mut self, mut new_config: config::PanelConfig) -> Task<Message> {
         self.cli.apply(&mut new_config);
-        // The watcher reloads on any change to the file, including edits
-        // that resolve to the identical config (whitespace, comments, a
-        // knob rewritten to its default). Nothing below is *unsafe* to run
-        // then, but skipping keeps a no-op save from resetting an in-flight
-        // marquee sweep or dismissing an open popover.
+        // Not every event changes the config: the edit may only have added or
+        // removed a warning, or changed a knob that a CLI flag overrides.
+        // Nothing below is *unsafe* to run then, but skipping keeps a no-op
+        // save from resetting an in-flight marquee sweep or dismissing an
+        // open popover.
         if new_config == self.config {
             return Task::none();
         }
@@ -2210,21 +2235,14 @@ impl Panel {
             self.notifications
                 .subscription()
                 .map(Message::Notifications),
-            // `panel.toml` live-reload. Not a module signal either — it feeds
-            // the whole panel, not one field — but a signal all the same:
-            // inotify pushes file-change events, so an untouched config
-            // costs nothing (see `config_watch`'s doc comment, including
-            // why the debounce sleep is gated, not standing). Watches the
-            // path `main` resolved once at boot; an environment where no
-            // config path resolves at all gets no watcher, the same shape
-            // as the tray-menu arm below.
-            match &self.config_path {
-                Some(path) => config_watch::subscription(path).map(Message::Config),
-                None => Subscription::none(),
-            },
+            // `config.toml` live-reload. Not a module signal either — it feeds
+            // the whole panel, not one field — but a signal all the same: the
+            // kernel pushes file-change events, so an untouched config costs
+            // nothing.
+            self.config_file.subscription().map(Message::Config),
             // The live theme: file changes and the system light/dark switch,
             // watched on a thread of libmidgard's own. Asleep until one of
-            // them happens, like `config_watch` above.
+            // them happens, like the config above.
             midgard::live::subscription().map(Message::Appearance),
             window::open_events().map(Message::SurfaceOpened),
             window::close_events().map(Message::SurfaceClosed),
@@ -2798,7 +2816,7 @@ impl Panel {
         // and below, whatever shape the theme draws (Jordan, 2026-08-01: a
         // larger inset read as dead space outside the mark's hit area).
         // `config.height(t)` rather than the `panel_bar` token so the inset
-        // tracks the real geometry when `panel.toml` sets a custom `height`
+        // tracks the real geometry when `config.toml` sets a custom `height`
         // (the two agree at the default). This is *not* `config.margin`:
         // that knob is the surface's inset from the screen edge (`main`),
         // not padding inside the bar.
@@ -2912,7 +2930,7 @@ impl Panel {
         // same order. There is deliberately no second copy of the default
         // grouping here: `mark; mpris` / `clock; niri-columns` /
         // `volume; network; battery; claude` are `PanelConfig::default`'s
-        // lists (Stage 14) and a user's `panel.toml` moves modules between
+        // lists (Stage 14) and a user's `config.toml` moves modules between
         // islands exactly as it moves them between ledger regions.
         let (modules, align) = match kind {
             IslandKind::Left => (&self.config.left, Horizontal::Left),
@@ -3158,7 +3176,13 @@ mod tests {
     use super::*;
     use midgard::theme::{Mode, ResolveOptions, ThemeError, ThemeFile, INDEX_TOML};
 
-    /// `Panel::new` with the given config, no CLI flags, no config path,
+    /// A config file that isn't there: the folder doesn't exist, and nothing
+    /// is watched until a subscription runs.
+    fn no_config_file() -> config::ConfigFile {
+        config::ConfigFile::open(Some(std::path::Path::new("/nonexistent/saola-panel-test")))
+    }
+
+    /// `Panel::new` with the given config, no CLI flags, no config file,
     /// and the default theme — the constructor every test here goes
     /// through, so the reload stage's extra parameters (runtime concerns
     /// most tests don't exercise) are spelled out exactly once.
@@ -3166,13 +3190,13 @@ mod tests {
         Panel::new(
             config,
             config::CliOverrides::default(),
-            None,
+            no_config_file(),
             Arc::new(Theme::default()),
         )
     }
 
     /// The default config + default theme, exactly what an unconfigured
-    /// `panel.toml` boots into — the fixture every test in this module
+    /// `config.toml` boots into — the fixture every test in this module
     /// builds a `Panel` from, so a config-parsing bug can't silently change
     /// what these surface-registry tests are exercising.
     fn test_panel() -> Panel {
@@ -3304,7 +3328,7 @@ mod tests {
         }
     }
 
-    /// The default `panel.toml` (no file at all) must render the same three
+    /// The default `config.toml` (no file at all) must render the same three
     /// regions the bar always has — proof that `Panel::region`/`bar_view`
     /// actually consult `self.config` rather than a leftover hardcoded
     /// list.
@@ -3466,7 +3490,7 @@ mod tests {
     }
 
     /// An island whose module list is explicitly empty (`left = []` in
-    /// `panel.toml`) renders nothing rather than an empty scrim pill.
+    /// `config.toml`) renders nothing rather than an empty scrim pill.
     #[test]
     fn an_island_with_no_modules_renders_nothing() {
         let config = config::PanelConfig {
@@ -3755,7 +3779,7 @@ mod tests {
         }
     }
 
-    /// An oversized `height` knob in `panel.toml` can push the panel strip
+    /// An oversized `height` knob in `config.toml` can push the panel strip
     /// past `popover_top`. The gap clamps at 0 — the popover degrades to
     /// touching the panel, never to climbing back over its trigger.
     #[test]
@@ -4382,7 +4406,45 @@ mod tests {
     /// with the watcher's own message, so these tests pin the routing as
     /// well as `reload_config` itself.
     fn reload(panel: &mut Panel, config: config::PanelConfig) -> Task<Message> {
-        panel.update(Message::Config(config_watch::Message::Reloaded(config)))
+        panel.update(Message::Config(midgard_config::Event::Changed(
+            config::PanelSettings {
+                config,
+                warnings: Vec::new(),
+            },
+        )))
+    }
+
+    /// A broken save keeps the settings the panel has, whatever they are.
+    #[test]
+    fn a_refused_file_keeps_the_running_settings() {
+        let dir = std::env::temp_dir().join(format!("saola-panel-refused-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.toml"), "[panel]\nedge = = 1\n").unwrap();
+        let error = midgard_config::Config::in_dir(&dir)
+            .load::<config::PanelSettings>("panel")
+            .error
+            .expect("a broken file");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let mut panel = panel_with(islands_config());
+        let _ = panel.update(Message::Config(midgard_config::Event::Error(error)));
+        assert_eq!(panel.config, islands_config());
+    }
+
+    /// The panel remembers what it reported, so the next edit compares with
+    /// the latest warnings and not with the ones from boot.
+    #[test]
+    fn a_reload_remembers_the_latest_warnings() {
+        let mut panel = test_panel();
+        for warnings in [vec!["a typo".to_owned()], Vec::new()] {
+            let _ = panel.update(Message::Config(midgard_config::Event::Changed(
+                config::PanelSettings {
+                    config: config::PanelConfig::default(),
+                    warnings: warnings.clone(),
+                },
+            )));
+            assert_eq!(panel.config_warnings, warnings);
+        }
     }
 
     /// The config swaps wholesale, and the state that was *copied out of*
@@ -4410,7 +4472,7 @@ mod tests {
         let _: Element<'_, Message> = panel.bar_view();
     }
 
-    /// A `panel.toml` reload leaves the live theme alone, whether the edit
+    /// A `config.toml` reload leaves the live theme alone, whether the edit
     /// moves the panel or only changes its content: the theme that arrived
     /// while the panel ran must not fall back to the one it booted with.
     #[test]
@@ -4540,7 +4602,7 @@ mod tests {
                 style: Some(config::PanelStyle::Islands),
                 ..config::CliOverrides::default()
             },
-            None,
+            no_config_file(),
             Arc::new(Theme::default()),
         );
 

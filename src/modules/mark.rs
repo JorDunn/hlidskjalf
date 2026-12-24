@@ -28,14 +28,14 @@
 //! This turned out to be that next module. `Message` is no longer empty:
 //! [`Message::Pressed`] fires when the glyph is clicked, and `Mark` now
 //! carries a second field (`launcher: Option<String>`, resolved from
-//! `panel.toml`'s `launcher` directive — see `crate::config::read_launcher`)
+//! `config.toml`'s `launcher` directive — see `crate::config::read_launcher`)
 //! alongside `source`. The doc comment above is left in place rather than
 //! rewritten away: it is the accurate history of *why* the empty-enum
 //! wiring shape existed in the first place, and this section is the
 //! predicted "next module" arriving.
 //!
 //! `view` only builds an `iced::widget::button` around the glyph when
-//! `launcher` is `Some(..)` (`launcher = "none"` in `panel.toml`, or a
+//! `launcher` is `Some(..)` (`launcher = "none"` in `config.toml`, or a
 //! genuinely absent config, resolve to `None` — see `PanelConfig::launcher`'s
 //! doc comment for why absence itself still defaults to `Some("fuzzel")`,
 //! so `None` only ever means an explicit opt-out). This isn't just
@@ -72,7 +72,7 @@
 //!
 //! `mark = "builtin:mannaz" | "builtin:mannaz-plain" | "builtin:horns" |
 //! "builtin:notch" | "file:…" | "none"` in
-//! `panel.toml` (see `crate::config::MarkSource`) picks which glyph this
+//! `config.toml` (see `crate::config::MarkSource`) picks which glyph this
 //! module draws — the state struct went from a zero-field unit struct to
 //! one field (`source`) to hold that choice. The two Mannaz marks are
 //! libmidgard's own (`midgard::icon`), drawn at the theme's
@@ -111,7 +111,7 @@ pub enum Message {
 }
 
 /// Mark module state: which glyph (if any) to draw, resolved at
-/// construction from `panel.toml`'s `mark` directive
+/// construction from `config.toml`'s `mark` directive
 /// (`crate::config::PanelConfig::mark`), plus which command (if any) a
 /// click on it should spawn, resolved from the `launcher` directive
 /// (`crate::config::PanelConfig::launcher`) — neither changes for the life
@@ -170,7 +170,7 @@ impl Mark {
     /// something this module can validate ahead of time.
     /// Whether this module would draw anything right now — the presence
     /// question `Panel::island_view` asks before spending an island pill on
-    /// a module. `mark = "none"` in `panel.toml` is the one absent case; every
+    /// a module. `mark = "none"` in `config.toml` is the one absent case; every
     /// other source always draws.
     pub fn is_present(&self) -> bool {
         !matches!(self.source, MarkSource::None)
