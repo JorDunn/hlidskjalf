@@ -15,7 +15,14 @@ license = "MIT OR Apache-2.0"
 # reports every later change of theme file, theme selection or system light or
 # dark mode. It also turns on iced's `tokio` feature, which the panel already
 # uses.
-libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.0.0", version = "2.0.0", features = ["live"] }
+libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
+# The settings file all Midgard apps share, `~/.config/midgard/config.toml`:
+# finding it, reading the `[panel]` table out of it, and (feature `watch`)
+# following it while the panel runs. Same repo and **always the same tag** as
+# the line above: with two different tags, cargo builds `midgard-theme` twice.
+# The `state` feature stays off; it compiles SQLite, and the panel keeps no
+# history.
+midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["watch"] }
 iced_layershell = "0.19"
 # `svg` pulls in `resvg` (via `iced_tiny_skia`) for rasterizing the Lucide
 # icon assets embedded in `src/icons.rs` — see that module for the tinting
@@ -87,22 +94,12 @@ serde_json = "1"
 # dependency graph, so these flags land on that one runtime rather than
 # building a private copy.
 tokio = { version = "1", features = ["net", "io-util", "time"] }
-# `panel.toml` (Stage 14, moved off KDL on 2026-09-07). `src/config.rs`
-# walks the parsed `toml::Table` by hand (`get`, `as_str`, `as_array`, …)
-# rather than deriving a `serde`-style deserializer — see that module's doc
-# comment for why (precise per-knob warnings, and explicit code reads better
-# for CLAUDE.md's teaching-note rule). The format itself is the family
-# convention saola-capture set on 2026-08-08 and saola-files, saola-greeter
-# and saola-notifications follow: one config language across the desktop.
-# Pinned to the `0.9` line rather than the newer `1.x` deliberately —
-# libmidgard's own `midgard-theme` already depends on `toml = "0.9"` (it
-# parses the theme files with it), so `toml` 0.9.12 and its whole support
-# cast (`toml_datetime`, `toml_parser`, `toml_writer`, `winnow`,
-# `serde_core`, `serde_spanned`) were already in `Cargo.lock` before this
-# line existed: matching that line adds **zero** net new crates instead of
-# compiling a second major version beside the first. Default features
-# (`parse`, `display`, `serde`, `std`); `serde` is how `Table`/`Value` get
-# their own `Deserialize` impls, not this crate deriving anything.
+# The value tree behind the `[panel]` table. `midgard-config` reads the file
+# and picks the table out; `src/config.rs` then walks it by hand (`get`,
+# `as_str`, `as_array`, …) — see that module's doc comment for why. Pinned to
+# the `0.9` line because `midgard-config` and `midgard-theme` use it too, so
+# this names a crate that is already in the build instead of adding a second
+# major version beside it.
 toml = "0.9"
 # Stage 19: resolves a tray item's `IconName` (e.g. `"slack"`) to a real
 # icon file via the freedesktop icon-theme spec — the same lookup GTK/Qt
@@ -117,9 +114,10 @@ toml = "0.9"
 # installed icon themes, which this panel doesn't want to depend on.
 freedesktop-icons = "0.4.0"
 # Stage 20: `#[derive(Serialize, Deserialize)]` on the `com.canonical.dbusmenu`
-# wire type in `src/modules/tray/menu.rs`. serde was already in the tree
-# (`serde_json`, `toml` and `niri-ipc` all pull it in, and zbus is built on it),
-# but a derive macro can only be *named* by a direct dependency — the
+# wire type in `src/modules/tray/menu.rs`, and the hand-written `Deserialize`
+# that `midgard-config` asks of the settings type in `src/config.rs`. serde was
+# already in the tree (`serde_json`, `toml` and `niri-ipc` all pull it in, and
+# zbus is built on it), but a derive macro can only be *named* by a direct dependency — the
 # alternative is `#[serde(crate = "zbus::zvariant::export::serde")]` on every
 # type, which is noise. No new code lands in the binary from this line.
 serde = { version = "1", features = ["derive"] }
@@ -141,16 +139,6 @@ udev = "0.9.3"
 # zbus all pull it in); like the `serde` line above, this adds a *name* rather
 # than new code in the binary.
 libc = "0.2"
-# Live-reload of `panel.toml`: the kernel's file-change signal, so a config
-# edit reaches the running panel without a restart (see `src/config_watch.rs`).
-# The safe binding over the raw inotify(7) syscalls — Linux-only, which this
-# panel already is (wlr-layer-shell, sysfs, udev). Chosen over the
-# cross-platform `notify` crate because notify spawns and owns its own watcher
-# thread, while inotify's `stream` feature (a default feature; it adapts the
-# inotify fd through tokio's `AsyncFd`, using the `net` feature this crate
-# already enables) yields a plain async `Stream` — which is exactly the shape
-# an iced subscription wants, with no extra thread to bridge.
-inotify = "0.11"
 
 [dev-dependencies]
 # Draws a widget with no window, so a test can put the pointer on a tray menu

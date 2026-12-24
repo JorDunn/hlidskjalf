@@ -6,12 +6,11 @@ the design-system crate [libmidgard](https://github.com/JorDunn/libmidgard), imp
 iced_layershell 0.19.x + zbus 5.
 
 The design source of truth is the
-[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.0.0/design/MIDGARD-STYLE-GUIDE.md)
+[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.1.0/design/MIDGARD-STYLE-GUIDE.md)
 — geometry, components, surfaces, motion, and the panel config sketch all come from it.
 The link is pinned to the same tag as the dependency: **update it with every pin bump.**
-Two rules of this repo override the guide: Wi-Fi is iwd, not the NetworkManager the guide
-names, and the panel reads `panel.toml` from the Saola config directory, not the Midgard
-one (see the README).
+One rule of this repo overrides the guide: Wi-Fi is iwd, not the NetworkManager the guide
+names.
 
 ## Commands
 
@@ -58,7 +57,8 @@ Phase 2 (the history is stages 7–22 in PLAN.md) grew this into the full-spec p
 message enums nested in the panel enum, SVG icon infra (Lucide, stroke 2.75), mark +
 MPRIS + volume + niri-columns + Claude Code + tray (full dbusmenu) modules,
 multi-window daemon architecture (`SurfaceRole` registry), TOML config
-(`~/.config/saola/panel.toml`), Islands layout (three solid-ink islands; the
+(the `[panel]` table of `~/.config/midgard/config.toml`, read and followed through
+`midgard-config`; see `src/config.rs`), Islands layout (three solid-ink islands; the
 notifications bell rides in the right island as its own standalone group, not a fourth
 island), and popover infrastructure (one open at a time) with quick settings.
 
@@ -106,8 +106,10 @@ island), and popover infrastructure (one open at a time) with quick settings.
 
 ## Conventions
 
-- The `libmidgard` dependency (imported as `midgard`, with the `live` feature) is pinned
-  to a release tag (currently `tag = "libmidgard-v2.0.0"`, with a matching `version`).
+- The `libmidgard` dependency (imported as `midgard`, with the `live` feature) and the
+  `midgard-config` dependency (with the `watch` feature) are pinned to **one** release tag
+  (currently `tag = "libmidgard-v2.1.0"`, with a matching `version`). With two tags, cargo
+  builds `midgard-theme` twice; `cargo tree -d` shows it.
   Bumping it is a deliberate, reviewed change — never switch to `branch = "main"`. Every
   bump also updates the style guide link in `CLAUDE.md`, `README.md` and `AGENTS.md`.
 - Work is planned as GitHub issues (see [`docs/DISPATCH.md`](docs/DISPATCH.md)), not in
@@ -133,8 +135,8 @@ island), and popover infrastructure (one open at a time) with quick settings.
   (`--registry-manifest-path`); without it, version detection asks crates.io and
   concludes "already up-to-date" forever. Tags are pinned to the workspace-style
   `saola-panel-v{version}` via `git_tag_name`.
-- The `libmidgard` git dependency carries both `tag` and `version`, and the two must
-  move together (cargo errors if they disagree).
+- The `libmidgard` and `midgard-config` git dependencies carry both `tag` and `version`,
+  and all of them must move together (cargo errors if they disagree).
 - Never bump the version in Cargo.toml or edit CHANGELOG.md by hand — the release-plz
   release PR does both. Config: `release-plz.toml`; workflow:
   `.github/workflows/release-plz.yml` (needs the `RELEASE_PLZ_TOKEN` repo secret for CI

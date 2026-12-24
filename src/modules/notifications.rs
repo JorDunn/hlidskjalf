@@ -465,7 +465,7 @@ async fn send_set_dnd(manual: bool) -> zbus::Result<()> {
 /// One warning line, in the panel's house format.
 ///
 /// The crate carries no logging framework — every other module reports the
-/// same way (`config.rs`, `config_watch.rs`, `modules::power`,
+/// same way (`main.rs`, `modules::power`,
 /// `modules::brightness`) — so this is `eprintln!` behind a name, kept as a
 /// function purely so the prefix is written once.
 fn warn(message: std::fmt::Arguments<'_>) {

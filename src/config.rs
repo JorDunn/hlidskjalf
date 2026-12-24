@@ -1,96 +1,66 @@
-//! `panel.toml` — the user-facing knobs for layout, module placement, the
-//! mark and its launcher (style guide §10; PLAN.md Stage 14).
+//! The panel's settings: the `[panel]` table of `~/.config/midgard/config.toml`
+//! — layout, module placement, the mark and its launcher (style guide §10).
 //!
-//! # Why `toml`, and why by hand (teaching note)
+//! # Who does what (teaching note)
 //!
-//! **2026-09-07**: this module read a `panel.kdl` from Stage 14 through
-//! Phase 4. The Saola family then settled on one config format for every
-//! component — saola-capture moved first (2026-08-08), and saola-files,
-//! saola-greeter and saola-notifications followed — so the panel's file is
-//! now `panel.toml`. Only the *format* changed: the parsing posture below
-//! is the same one the KDL version had.
-//!
-//! [`toml`] parses a document into a generic value tree, and this module
-//! walks that tree explicitly ([`Table::get`], then `.as_str()`,
-//! `.as_array()`, `.as_table()`, …) instead of reaching for a derive-macro
-//! deserializer (`#[derive(serde::Deserialize)]` on [`PanelConfig`] itself,
-//! the way `serde` does for libmidgard's theme files). Two reasons, both
-//! inherited from PLAN.md Stage 14: explicit walks are what a newer-to-Rust
-//! reader can trace line by line (CLAUDE.md's teaching-note rule), and a
-//! hand-written extractor can give *precise* per-knob warnings ("unknown
-//! module `weather` in `right` — skipped") that a derive macro's one-shot
-//! "deserialize failed" error cannot.
-//!
-//! `toml`'s default features do pull `serde` in — that is how [`Table`] and
-//! `toml::Value` get their own `Deserialize` impls — but that is `toml`
-//! deserializing into its own generic value tree, not this module deriving
-//! anything on [`PanelConfig`]. The crate is pinned to the `0.9` line rather
-//! than the newer `1.x` so it unifies with the `toml` that libmidgard's
-//! `midgard-theme` already compiles into this binary; see `Cargo.toml`'s
-//! dependency note.
-//!
-//! # No wrapper table (a deliberate schema choice)
-//!
-//! The KDL file wrapped every knob in a top-level `panel { }` node. TOML has
-//! no reason to copy that: `panel.toml` is already this program's own file,
-//! so every knob is a **bare top-level key** (`style = "islands"`, not
-//! `[panel]` then `style = "islands"`) — one less level to walk and to
-//! hand-write, and the same shape every other Saola component's config has.
-//! TOML's bare-key grammar allows `-` alongside alphanumerics and `_`, so
-//! the kebab-case knob names (`claude-icon`, `max-chars`, `window-title`)
-//! carry over from the KDL schema unquoted and unchanged. The nested
-//! block becomes a table:
+//! All Midgard apps share that one file, and each owns one table in it. The
+//! `midgard-config` crate finds the file, parses it, picks our table out and
+//! tells the running panel when the table changes. This module only says what
+//! the table *means*. The two meet in [`PanelSettings`], the type the crate
+//! fills in through serde's `Deserialize` trait:
 //!
 //! ```toml
+//! [panel]
 //! style = "ledger"
 //! edge = "top"
 //! left = ["mark", "window-title"]
 //!
-//! [window-title]
+//! [panel.window-title]
 //! max-chars = 50
 //! overflow = "truncate"
 //! ```
 //!
-//! # Resilience rules (binding — see PLAN.md Stage 14 and CLAUDE.md)
+//! # Why the table is walked by hand
+//!
+//! `#[derive(Deserialize)]` stops at the first value that doesn't fit, and
+//! `midgard-config` then has nothing but the defaults to give: one typo in
+//! `edge` would also throw away `left`. So [`PanelSettings`] has a small
+//! hand-written `Deserialize` that accepts any table ([`toml::Table`], a tree
+//! of generic values) and walks it key by key (`get`, `as_str`, `as_array`,
+//! …). That also allows *precise* warnings ("unknown module `weather` in
+//! `right` — skipped"), and explicit code is easier to trace line by line.
+//!
+//! # Warnings are values, not prints
+//!
+//! `midgard-config` deserializes the table every time it looks at the file,
+//! which is more often than the settings change (twice at start-up alone). A
+//! parser that printed would repeat itself, so it *collects* its warnings in
+//! [`PanelSettings::warnings`] and the caller prints them: all of them at
+//! start-up ([`ConfigFile::startup_report`]), and after that only the ones
+//! that are new ([`new_warnings`]). They take part in `==`, so an edit whose
+//! only effect is a new typo still reaches the panel and gets reported.
+//!
+//! # Resilience rules
 //!
 //! A status bar must never fail to start because of a config typo:
 //!
-//! - **No file at all** → [`PanelConfig::default`], silently. This is the
-//!   expected case for anyone who hasn't written a `panel.toml` yet.
-//! - **File present but not valid TOML** ("garbage") → one `eprintln!`
-//!   warning naming the file and the parse error, then the **whole**
-//!   config falls back to [`PanelConfig::default`] — not a partial merge.
-//!   A `panel.toml` that doesn't even parse gives this module nothing safe
-//!   to partially trust, so it discards the whole attempt rather than
-//!   guessing which half of a syntactically broken document was "the good
-//!   part".
-//! - **File parses, but a single knob's *value* is nonsense** (an
-//!   unrecognized `style`, a `mark` string that matches no known prefix,
-//!   a `max-chars` of zero, a `left` that isn't an array, …) →
-//!   warn on that one knob, keep parsing the rest of the document, and
-//!   default just that knob. A typo in `[window-title]` must not blank out
-//!   `left`.
-//! - **Unknown module name** in a `left`/`center`/`right` array (a typo, or
-//!   a module a *newer* `panel.toml` names that this build predates — see
-//!   [`ModuleName::parse`]) → warn + skip that one entry; the rest of the
-//!   array still loads.
-//! - **A `panel.kdl` is found but no `panel.toml`** → one migration hint
-//!   naming both paths, then defaults (a warning, not an error — see
-//!   [`warn_if_stale_kdl_sibling`]).
+//! - **No file, or no `[panel]` in it** → [`PanelConfig::default`], silently.
+//! - **The file is not valid TOML** (or `panel` is not a table) → one line on
+//!   stderr with the file, the line number and the reason. At start-up the
+//!   panel uses the defaults; a running panel keeps the settings it has, so a
+//!   typo in the middle of an edit doesn't reset the bar.
+//! - **One value is nonsense** (an unrecognized `style`, a `max-chars` of
+//!   zero, a `left` that isn't an array, …) → a warning, and only that
+//!   setting gets its default.
+//! - **Unknown module name** in a `left`/`center`/`right` array → a warning,
+//!   and only that entry is skipped.
+//! - **A `panel.toml` (or the older `panel.kdl`) from before the shared file
+//!   existed** → never read; one line at start-up says where the settings
+//!   live now ([`leftover_file_warning`]).
 //!
-//! Unknown *top-level* keys are ignored silently, the same posture the rest
-//! of the family takes: a key this build doesn't know is either a typo the
-//! user will notice by the knob not taking effect, or a knob from a newer
-//! release, and neither is worth a warning that would fire on every boot.
-//!
-//! Every one of these paths is unit-tested below (`default_config_parses`,
-//! `full_config_parses`, `partial_config_parses`, `garbage_is_rejected_by_parse`,
-//! `garbage_file_falls_back_to_defaults`,
-//! `unknown_module_is_skipped_with_the_rest_of_the_list_intact`,
-//! `a_non_array_module_list_keeps_the_default_list`,
-//! `a_non_string_list_entry_is_skipped_like_an_unknown_name`,
-//! `a_block_that_is_not_a_table_falls_back_to_its_defaults`,
-//! `missing_toml_with_a_stale_kdl_sibling_still_falls_back_to_defaults`).
+//! Unknown keys are ignored silently: a key this build doesn't know is either
+//! a typo the user will notice by the setting not taking effect, or a setting
+//! from a newer release.
 //!
 //! # How module lists become bar regions (read this before touching `main.rs`)
 //!
@@ -104,18 +74,23 @@
 //! internals — `main.rs`'s `match` is exhaustive over [`ModuleName`], so
 //! the compiler catches a forgotten arm the moment a variant is added here.
 //!
-//! # `[colors]` is gone
+//! # `colors` is gone
 //!
 //! The panel's colors come from the live Midgard theme, which this file has
-//! no say in: `main.rs` holds the theme, and neither the boot load nor a
-//! reload touches it. A `[colors]` table left over from an older
-//! `panel.toml` is ignored like any other unknown key, except that the boot
-//! load says so once and names the replacement ([`retired_colors_warning`]).
+//! no say in: `main.rs` holds the theme, and neither the start-up load nor a
+//! reload touches it. A `colors` table carried over from an older config is
+//! ignored like any other unknown key, except that a warning names the
+//! replacement.
 
-use std::fmt;
+use std::collections::BTreeMap;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
+use iced::futures::{stream, Stream};
+use iced::Subscription;
 use midgard::Theme;
+use midgard_config::{Config, ConfigError, Event, Loaded};
+use serde::{Deserialize, Deserializer};
 use toml::{Table, Value};
 
 /// The two panel layouts the style guide defines (§7/§10). Only [`Ledger`]
@@ -136,7 +111,7 @@ pub enum PanelStyle {
 
 /// Which screen edge the bar's layer-shell surface anchors to. Replaces the
 /// `--bottom` CLI flag (PLAN.md Stage 14, bullet 3) — `edge = "bottom"` in
-/// `panel.toml` is now the only way to flip it; `main.rs` no longer reads
+/// `config.toml` is now the only way to flip it; `main.rs` no longer reads
 /// `std::env::args()` at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Edge {
@@ -154,7 +129,7 @@ pub enum Edge {
 /// The style guide's own panel sketch is now fully covered: every name it
 /// lists has a variant here and a live `Panel::module_view` arm. A name
 /// this enum doesn't know is therefore a typo (or a knob from a newer
-/// `panel.toml` than this build), and falls through [`ModuleName::parse`]'s
+/// `config.toml` than this build), and falls through [`ModuleName::parse`]'s
 /// `None` arm to be warned-and-skipped.
 ///
 /// [`Tray`] was recognized here before `src/modules/tray/` existed, so that a
@@ -168,9 +143,8 @@ pub enum Edge {
 pub enum ModuleName {
     Mark,
     /// The focused window's title (style guide §7, 2026-08-01) — ambient text
-    /// to the right of the mark. Its own knobs live in the top-level
-    /// `[window-title]` table, not here: this enum only says *where* a
-    /// module sits (see [`WindowTitleConfig`]).
+    /// to the right of the mark. Its own knobs live in the `[panel.window-title]`
+    /// table, not here: this enum only says *where* a module sits (see [`WindowTitleConfig`]).
     WindowTitle,
     Mpris,
     Clock,
@@ -329,7 +303,7 @@ pub enum TitleOverflow {
     /// `overflow = "marquee"` — the opt-in ping-pong sweep (style guide §6:
     /// 2s dwell, 24px/s linear, 2s dwell, back).
     ///
-    /// The one knob in `panel.toml` that starts an animation, which is why
+    /// The one knob in `config.toml` that starts an animation, which is why
     /// it is opt-in and why the module gates it so tightly: a title that fits
     /// (or a window losing focus) renders exactly like
     /// [`Truncate`](Self::Truncate) and runs no timer at all. See
@@ -351,7 +325,7 @@ impl TitleOverflow {
 /// a configurable number of characters (default 50)").
 pub const DEFAULT_TITLE_MAX_CHARS: usize = 50;
 
-/// The `[window-title]` table — the focused-window title's two knobs,
+/// The `[panel.window-title]` table — the focused-window title's two knobs,
 /// resolved to concrete values (unlike `margin`/`height`, neither of these
 /// has a theme token to defer to, so there is no `Option` to resolve later).
 ///
@@ -387,8 +361,13 @@ fn expand_tilde(path: &str) -> PathBuf {
     expand_tilde_with_home(path, std::env::var_os("HOME"))
 }
 
-/// The testable core of [`PanelConfig::resolve_path`]'s directory chain:
-/// takes every environment variable as a plain argument instead of reading
+/// Where a panel from before the shared `config.toml` looked for its own
+/// `panel.toml`: `--config-dir`, `$SAOLA_CONFIG_DIR`, `$XDG_CONFIG_HOME/saola`,
+/// then `~/.config/saola`. Nothing is read from there anymore; the chain is
+/// only kept to find a file the user still has to move
+/// ([`leftover_file_warning`]).
+///
+/// It takes every environment variable as a plain argument instead of reading
 /// the environment itself, for exactly the reason [`expand_tilde_with_home`]
 /// below does — precedence can be unit-tested without mutating (and thereby
 /// racing every other test in this binary against) the process's real
@@ -399,7 +378,7 @@ fn expand_tilde(path: &str) -> PathBuf {
 /// `$XDG_CONFIG_HOME` ("if $XDG_CONFIG_HOME is either not set or empty"),
 /// applied uniformly to `$SAOLA_CONFIG_DIR` too, since `VAR= cmd` is how a
 /// shell one-liner *clears* a variable, not how it names a directory.
-fn config_dir_from(
+fn old_config_dir(
     cli: Option<&Path>,
     saola: Option<std::ffi::OsString>,
     xdg: Option<std::ffi::OsString>,
@@ -444,11 +423,10 @@ fn expand_tilde_with_home(path: &str, home: Option<std::ffi::OsString>) -> PathB
     PathBuf::from(path)
 }
 
-/// The whole of `panel.toml`, resolved to typed values — loaded at boot
-/// (`PanelConfig::load`) and re-loaded live whenever the file changes on
-/// disk ([`Self::reload_from`], driven by the `config_watch` subscription;
-/// `main.rs`'s reload arm is what re-applies the result to the running
-/// panel).
+/// The panel's settings, resolved to typed values — loaded at boot
+/// ([`ConfigFile::open`]) and again whenever they change on disk
+/// ([`ConfigFile::subscription`]; `main.rs`'s reload arm is what re-applies
+/// the result to the running panel).
 ///
 /// `margin`/`height` are `Option<f32>` rather than plain `f32`: "absent
 /// knob → today's behavior" (the module doc comment's resilience rules)
@@ -506,8 +484,8 @@ impl Default for PanelConfig {
     /// trailing end). Top edge, ledger style, the
     /// built-in Mannaz mark
     /// clicking through to `fuzzel` ([`DEFAULT_LAUNCHER`]). This is
-    /// also what an absent `panel.toml` produces, and what a garbage one falls
-    /// back to in full.
+    /// also what an absent `[panel]` table produces, and what a file that
+    /// can't be parsed falls back to at start-up.
     fn default() -> Self {
         PanelConfig {
             style: PanelStyle::Ledger,
@@ -534,22 +512,6 @@ impl Default for PanelConfig {
         }
     }
 }
-
-/// A TOML document that failed to parse at all — the "garbage file" case.
-/// Deliberately the *only* error this module has: once the document parses,
-/// every remaining problem (a bad knob value, an unknown module) is handled
-/// knob-by-knob with a warning, never by returning `Err` — see the module
-/// doc comment.
-#[derive(Debug)]
-pub struct ConfigError(toml::de::Error);
-
-impl fmt::Display for ConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-impl std::error::Error for ConfigError {}
 
 impl PanelConfig {
     /// The height (logical pixels) the bar's layer-shell surface and
@@ -582,230 +544,231 @@ impl PanelConfig {
             PanelStyle::Ledger | PanelStyle::Islands => theme.sizes.panel_margin_ledger,
         })
     }
+}
 
-    /// Where `panel.toml` lives: the resolved config **directory** joined
-    /// with the fixed file name. `main` calls this exactly once, at boot,
-    /// and threads the result to both consumers — [`Self::load`] and the
-    /// `config_watch` worker — so the loader and the watcher cannot end up
-    /// pointed at different files.
-    ///
-    /// The directory itself resolves most-specific-first, the same
-    /// precedence the style/edge flags already have over their file knobs:
-    ///
-    /// 1. **`--config-dir <dir>`** — [`CliOverrides::config_dir`], a
-    ///    per-run override (iterate on a scratch config while the real
-    ///    session's panel keeps running against the default).
-    /// 2. **`$SAOLA_CONFIG_DIR`** — the Saola desktop's own env var, for a
-    ///    session manager to export once and every Saola component to
-    ///    honor. Scoped to Saola alone, unlike `$XDG_CONFIG_HOME` below,
-    ///    which relocates *every* application's config.
-    /// 3. **`$XDG_CONFIG_HOME/saola`** — the XDG base-directory spec.
-    /// 4. **`~/.config/saola`** — the spec's own fallback for an unset
-    ///    `$XDG_CONFIG_HOME` (and PLAN.md Stage 14's stated default).
-    ///
-    /// `None` only when nothing in the chain resolves — no flag, no Saola
-    /// or XDG var, and no `$HOME` — an environment this resilient-by-design
-    /// loader treats the same as "no file": defaults, and no watch.
-    pub(crate) fn resolve_path(cli_dir: Option<&Path>) -> Option<PathBuf> {
-        config_dir_from(
-            cli_dir,
-            std::env::var_os("SAOLA_CONFIG_DIR"),
-            std::env::var_os("XDG_CONFIG_HOME"),
-            std::env::var_os("HOME"),
-        )
-        .map(|dir| dir.join("panel.toml"))
-    }
+/// What the `[panel]` table says: the settings, plus a warning for every part
+/// of it that could not be used (see the module doc comment for why those are
+/// carried along instead of printed).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PanelSettings {
+    pub config: PanelConfig,
+    pub warnings: Vec<String>,
+}
 
-    /// Load the config at boot, from the path [`Self::resolve_path`] gave
-    /// `main` (`None` — nothing in the resolution chain was set — loads
-    /// pure defaults; not a warning-worthy situation: a container/CI
-    /// environment with no `$HOME` is not "broken config", it's "no config
-    /// is possible here"). Never fails — see the module doc comment's
-    /// resilience rules; every error path prints a warning (via
-    /// `eprintln!`, since this runs before iced's event loop exists — there
-    /// is no bar surface yet to show an error on) and returns a value, not
-    /// a `Result`.
-    pub fn load(path: Option<&Path>) -> Self {
-        let Some(path) = path else {
-            return Self::default();
-        };
-        Self::load_from(path)
-    }
-
-    fn load_from(path: &Path) -> Self {
-        let contents = match std::fs::read_to_string(path) {
-            Ok(contents) => contents,
-            // Covers both "the file doesn't exist" (the common case: nobody
-            // has written a panel.toml yet) and any other I/O error (e.g.
-            // permissions) — both degrade to defaults silently. An I/O
-            // error here is not "malformed TOML", so it does not get the
-            // stderr warning that a parse failure does. A missing file is
-            // also the one trigger for the migration hint: a leftover
-            // `panel.kdl` sitting where `panel.toml` should be is worth
-            // saying out loud once, at boot.
-            Err(_) => {
-                warn_if_stale_kdl_sibling(path);
-                return Self::default();
-            }
-        };
-        if let Some(warning) = retired_colors_warning(path, &contents) {
-            eprintln!("{warning}");
-        }
-        match Self::parse(&contents) {
-            Ok(config) => config,
-            Err(err) => {
-                eprintln!(
-                    "saola-panel: {} is not valid TOML ({err}) — using defaults",
-                    path.display()
-                );
-                Self::default()
+/// The bridge to `midgard-config`, which can load any type that implements
+/// this trait.
+///
+/// Teaching note: a `Deserializer` is a source of data in some format. Here it
+/// is first turned into a map of names and generic values, and that is then
+/// walked by hand. The only thing left that can fail is `panel` not being a
+/// table at all (`panel = 5`).
+impl<'de> Deserialize<'de> for PanelSettings {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut table = Table::new();
+        let mut warnings = Vec::new();
+        for (name, value) in BTreeMap::<String, AnyValue>::deserialize(deserializer)? {
+            match value.0 {
+                Ok(value) => {
+                    table.insert(name, value);
+                }
+                Err(error) => {
+                    warnings.push(format!("{name} is not usable ({error}) — using default"));
+                }
             }
         }
-    }
-
-    /// Re-read the config for a **live reload** (`config_watch` calls this
-    /// after inotify reports the file changed). `None` means "keep whatever
-    /// config the panel is already running".
-    ///
-    /// The resilience rules here deliberately differ from [`Self::load_from`]
-    /// in exactly two ways, because the two run at different moments:
-    ///
-    /// - **File missing** → `Some(default)`. At boot that meant "nobody wrote
-    ///   a config"; mid-session it means the user *deleted* it, and reverting
-    ///   the running panel to defaults is what honoring that edit looks like.
-    ///   No migration hint either: [`warn_if_stale_kdl_sibling`] is a
-    ///   once-at-boot nudge, and a watcher that fired it on every save would
-    ///   be noise.
-    /// - **File present but not valid TOML** → warn, then `None`. Boot has no
-    ///   previous config to keep, so it falls back to defaults — but a live
-    ///   panel does, and a half-saved edit (or a typo mid-editing-session)
-    ///   flashing the whole bar back to the stock layout would punish the
-    ///   user for a keystroke. Keeping the current config until the file
-    ///   parses again is the kinder failure, and the warning on stderr still
-    ///   says why nothing visibly changed.
-    /// - **File parses** → `Some(config)`, per-knob resilience exactly as at
-    ///   boot (a typo'd knob warns and defaults; the rest of the file lands).
-    pub fn reload_from(path: &Path) -> Option<Self> {
-        let contents = match std::fs::read_to_string(path) {
-            Ok(contents) => contents,
-            Err(_) => return Some(Self::default()),
-        };
-        match Self::parse(&contents) {
-            Ok(config) => Some(config),
-            Err(err) => {
-                eprintln!(
-                    "saola-panel: {} is not valid TOML ({err}) — keeping the current config",
-                    path.display()
-                );
-                None
-            }
-        }
-    }
-
-    /// Parse a `panel.toml` document's contents into a [`PanelConfig`].
-    ///
-    /// Returns `Err` **only** if `contents` isn't valid TOML at all — every
-    /// other problem (an absent knob, a bad knob value, a list that isn't an
-    /// array, an unknown module name) is resolved to a default and reported
-    /// with `eprintln!` rather than failing the whole parse. This is the
-    /// function the unit tests below exercise directly, without touching the
-    /// filesystem.
-    pub fn parse(contents: &str) -> Result<Self, ConfigError> {
-        // No `[panel]` wrapper table (see the module doc comment): every
-        // knob is a bare top-level key, so `body` is the parsed top-level
-        // table itself — no `.get("panel")` indirection like the KDL
-        // version needed. An empty document parses to an empty table, so
-        // "no file", "empty file" and "file that sets nothing" all produce
-        // the identical result: `PanelConfig::default()`.
-        let body: Table = contents.parse().map_err(ConfigError)?;
-
-        let style = read_str(&body, "style")
-            .and_then(|value| match_or_warn(value, "style", parse_style))
-            .unwrap_or_default();
-
-        let edge = read_str(&body, "edge")
-            .and_then(|value| match_or_warn(value, "edge", parse_edge))
-            .unwrap_or_default();
-
-        let margin = read_number(&body, "margin");
-        let height = read_number(&body, "height");
-
-        let left = read_module_list(&body, "left").unwrap_or_else(|| PanelConfig::default().left);
-        let center =
-            read_module_list(&body, "center").unwrap_or_else(|| PanelConfig::default().center);
-        let right =
-            read_module_list(&body, "right").unwrap_or_else(|| PanelConfig::default().right);
-
-        let mark = read_str(&body, "mark")
-            .and_then(|value| match_or_warn(value, "mark", MarkSource::parse))
-            .unwrap_or_default();
-
-        let launcher = read_launcher(&body);
-
-        let claude_icon = read_str(&body, "claude-icon")
-            .and_then(|value| match_or_warn(value, "claude-icon", ClaudeIcon::parse))
-            .unwrap_or_default();
-
-        let window_title = read_window_title(&body);
-
-        Ok(PanelConfig {
-            style,
-            edge,
-            margin,
-            height,
-            left,
-            center,
-            right,
-            mark,
-            launcher,
-            claude_icon,
-            window_title,
-        })
+        let mut settings = Self::from_table(&table);
+        settings.warnings.extend(warnings);
+        Ok(settings)
     }
 }
 
-/// The migration hint for the KDL → TOML move (2026-09-07, the same shape
-/// saola-capture's loader has carried since its own migration): a
-/// `panel.toml` that doesn't exist yet is unremarkable on its own (the
-/// common "haven't configured anything" case), but if a **sibling
-/// `panel.kdl`** sits right next to where `panel.toml` would go, it is
-/// almost certainly a pre-migration config nobody has ported — worth one
-/// `eprintln!` naming both paths so the fix is obvious, without turning it
-/// into an error (defaults still apply exactly as they would for any other
-/// missing file).
+/// One value of the table, or why it can't be held at all.
 ///
-/// Called from [`PanelConfig::load_from`] only: this is a once-at-boot
-/// nudge, not something the live-reload watcher should repeat on every save.
-fn warn_if_stale_kdl_sibling(toml_path: &Path) {
-    let kdl_path = toml_path.with_file_name("panel.kdl");
-    if kdl_path.is_file() {
-        eprintln!(
-            "saola-panel: found {} but no {} — panel.kdl is no longer read (the panel's \
-             config moved to TOML); copy its knobs into {} using the same names, or \
-             delete it to stop seeing this hint — using defaults for now",
-            kdl_path.display(),
-            toml_path.display(),
-            toml_path.display()
-        );
+/// TOML allows integers that don't fit in 64 bits, and [`Value`] has no room
+/// for them. Keeping that error *inside* the value, instead of returning it,
+/// is what stops one such number from discarding the whole table. (Inside
+/// `[panel.window-title]` it costs that block, which is a single value here.)
+struct AnyValue(Result<Value, String>);
+
+impl<'de> Deserialize<'de> for AnyValue {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer);
+        Ok(AnyValue(value.map_err(|error| error.to_string())))
     }
 }
 
-/// The start-up notice for a leftover `[colors]` table, or `None` when the
-/// file has none (or doesn't parse, which is its own warning).
+impl PanelSettings {
+    /// Walk the `[panel]` table. Never fails: whatever can't be used gets its
+    /// default and a warning.
+    fn from_table(table: &Table) -> Self {
+        let defaults = PanelConfig::default();
+        let mut warnings = Vec::new();
+        // Teaching note (reborrowing): every reader below needs `&mut` access
+        // to the same list. Passing `warn` where a `&mut Vec` is expected
+        // lends it out for that one call and hands it back afterwards.
+        let warn = &mut warnings;
+
+        if table.contains_key("colors") {
+            warn.push(RETIRED_COLORS.to_owned());
+        }
+        let config = PanelConfig {
+            style: read_choice(table, "style", parse_style, warn).unwrap_or_default(),
+            edge: read_choice(table, "edge", parse_edge, warn).unwrap_or_default(),
+            margin: read_number(table, "margin", |n| n.is_finite(), warn),
+            // A bar less than a pixel high is not something the compositor
+            // accepts: it ends the connection, and the panel with it.
+            height: read_number(table, "height", |n| n.is_finite() && n >= 1.0, warn),
+            left: read_module_list(table, "left", warn).unwrap_or(defaults.left),
+            center: read_module_list(table, "center", warn).unwrap_or(defaults.center),
+            right: read_module_list(table, "right", warn).unwrap_or(defaults.right),
+            mark: read_choice(table, "mark", MarkSource::parse, warn).unwrap_or_default(),
+            launcher: read_launcher(table, warn),
+            claude_icon: read_choice(table, "claude-icon", ClaudeIcon::parse, warn)
+                .unwrap_or_default(),
+            window_title: read_window_title(table, warn),
+        };
+        PanelSettings { config, warnings }
+    }
+}
+
+/// The warning for a `colors` table carried over from an older config.
+const RETIRED_COLORS: &str = "colors is no longer read — the panel follows the Midgard theme. \
+     To change its colors, write a theme file that `extends` a built-in one and select it in \
+     theme.toml; delete the colors table to stop seeing this hint";
+
+/// The table in `config.toml` that belongs to the panel.
+const TABLE: &str = "panel";
+
+/// The shared `config.toml` and what it said at start-up.
 ///
-/// Called from [`PanelConfig::load_from`] only, for the same once-at-boot
-/// reason as [`warn_if_stale_kdl_sibling`]: a reload that repeated it on
-/// every save would be noise.
-fn retired_colors_warning(path: &Path, contents: &str) -> Option<String> {
-    let table: Table = contents.parse().ok()?;
-    table.contains_key("colors").then(|| {
-        format!(
-            "saola-panel: {}: [colors] is no longer read — the panel follows the Midgard theme. \
-             To change its colors, write a theme file that `extends` a built-in one and select \
-             it in theme.toml; delete [colors] to stop seeing this hint",
-            path.display()
-        )
+/// One value for both the first read and the watching, so the two cannot
+/// disagree about which file it is.
+#[derive(Debug, Clone)]
+pub struct ConfigFile {
+    file: Config,
+    /// Kept unchanged for the life of the process: the watcher compares the
+    /// file against it to find an edit made between the first read and the
+    /// moment the watching began.
+    loaded: Loaded<PanelSettings>,
+}
+
+impl ConfigFile {
+    /// Read the settings from the Midgard config folder
+    /// (`midgard_theme::paths::config_dir`: `$MIDGARD_CONFIG_DIR`, then
+    /// `$XDG_CONFIG_HOME/midgard`, then `~/.config/midgard`), or from `dir`
+    /// (`--config-dir`) in its place. Without a file there, the system's
+    /// `/etc/xdg/midgard/config.toml` is tried.
+    ///
+    /// Never fails: see [`Self::startup_report`] for what went wrong.
+    pub fn open(dir: Option<&Path>) -> Self {
+        let file = match dir {
+            Some(dir) => Config::in_dir(dir),
+            None => Config::new(),
+        };
+        let loaded = file.load(TABLE);
+        Self { file, loaded }
+    }
+
+    /// The settings found at start-up; the defaults when there was no file or
+    /// a broken one.
+    pub fn settings(&self) -> &PanelSettings {
+        &self.loaded.settings
+    }
+
+    /// The stderr lines for everything that was wrong at start-up.
+    pub fn startup_report(&self) -> Vec<String> {
+        let error = self.loaded.error.as_ref();
+        error
+            .map(|error| refused_file_warning(error, "using the default settings"))
+            .into_iter()
+            .chain(new_warnings(&[], &self.loaded.settings.warnings))
+            .collect()
+    }
+
+    /// Follow the `[panel]` table while the panel runs.
+    ///
+    /// The kernel *pushes* file changes (inotify), so an untouched file costs
+    /// nothing: this is a signal, not a poll. `midgard-config` waits on a
+    /// thread of its own and only speaks up when our own settings changed or
+    /// the file has a new error.
+    ///
+    /// Teaching note (identity): iced calls `subscription()` after every
+    /// message and compares the results with the ones already running.
+    /// `run_with` tells them apart by the function and the *hash* of the
+    /// value, so the [`Hash`] below — which file, nothing else — is what
+    /// keeps one watcher alive for the whole life of the process.
+    pub fn subscription(&self) -> Subscription<Event<PanelSettings>> {
+        Subscription::run_with(self.clone(), events)
+    }
+}
+
+impl Hash for ConfigFile {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.file.hash(state);
+    }
+}
+
+/// The watcher as a `Stream`, the shape iced wants.
+///
+/// Teaching note (ownership): `unfold` passes its state from one step to the
+/// next. Each step *moves* the watcher into the async block, waits, and hands
+/// it back beside the event, so nothing is shared and nothing needs a lock.
+/// Dropping the stream drops the watcher, which ends its thread.
+fn events(source: &ConfigFile) -> impl Stream<Item = Event<PanelSettings>> {
+    let watcher = source.file.watch(TABLE, &source.loaded);
+    stream::unfold(watcher, |mut watcher| async move {
+        let event = watcher.next().await?;
+        Some((event, watcher))
     })
+}
+
+/// The stderr line for a `config.toml` that could not be used or followed:
+/// what is wrong (the error names the file and the line), then what the panel
+/// does.
+pub fn refused_file_warning(error: &ConfigError, outcome: &str) -> String {
+    format!("saola-panel: {error} — {outcome}")
+}
+
+/// The stderr lines for the warnings in `now` that `before` did not have yet.
+/// A typo is reported once, not again on every later edit.
+pub fn new_warnings(before: &[String], now: &[String]) -> Vec<String> {
+    now.iter()
+        .filter(|warning| !before.contains(warning))
+        .map(|warning| format!("saola-panel: config.toml: [{TABLE}] {warning}"))
+        .collect()
+}
+
+/// The start-up hint for a settings file from before the shared `config.toml`,
+/// or `None` when there is none. `main` calls this once.
+///
+/// The file is looked for where that older panel would have read it, so
+/// `cli_dir` (`--config-dir`) and `$SAOLA_CONFIG_DIR` still count here.
+pub fn leftover_file_warning(cli_dir: Option<&Path>) -> Option<String> {
+    let old_dir = old_config_dir(
+        cli_dir,
+        std::env::var_os("SAOLA_CONFIG_DIR"),
+        std::env::var_os("XDG_CONFIG_HOME"),
+        std::env::var_os("HOME"),
+    )?;
+    let new_dir = cli_dir
+        .map(Path::to_path_buf)
+        .or_else(midgard::theme::paths::config_dir)?;
+    leftover_warning_in(&old_dir, &new_dir)
+}
+
+/// The testable core of [`leftover_file_warning`]. `panel.toml` was the last
+/// name of the old file and `panel.kdl` the one before it.
+fn leftover_warning_in(old_dir: &Path, new_dir: &Path) -> Option<String> {
+    let old = ["panel.toml", "panel.kdl"]
+        .map(|name| old_dir.join(name))
+        .into_iter()
+        .find(|path| path.is_file())?;
+    Some(format!(
+        "saola-panel: {} is no longer read — move its settings to the [{TABLE}] table of {} \
+         ([window-title] becomes [{TABLE}.window-title]), then delete it to stop seeing this hint",
+        old.display(),
+        new_dir.join("config.toml").display()
+    ))
 }
 
 /// The `--help` text, kept next to [`CliOverrides::parse`] so the two lists
@@ -817,22 +780,24 @@ saola-panel — status bar for the Saola desktop environment
 
 Usage: saola-panel [FLAGS]
 
-Flags override the matching knobs in panel.toml; anything not flagged
-comes from the file (or the built-in default when there is no file).
+Flags override the matching settings in the [panel] table of
+~/.config/midgard/config.toml; anything not flagged comes from the file
+(or the built-in default when there is no file).
 
   --ledger             ledger layout: one full-width bar
   --islands            islands layout: floating ink pill clusters
   --top                anchor the panel to the top edge of the screen
   --bottom             anchor the panel to the bottom edge
-  --config-dir <dir>   read panel.toml from <dir> instead of the
-                       $SAOLA_CONFIG_DIR / XDG search path
+  --config-dir <dir>   read config.toml from <dir> instead of
+                       $MIDGARD_CONFIG_DIR or ~/.config/midgard; the
+                       theme is not affected
                        (also spelled --config-dir=<dir>)
   -h, --help           print this help and exit
 ";
 
 /// Command-line overrides for quick testing: `--ledger`, `--islands`,
 /// `--top`, `--bottom`, `--config-dir <dir>`, plus `--help`. A flag beats the
-/// corresponding `panel.toml` knob, which beats the built-in default — so
+/// corresponding `config.toml` knob, which beats the built-in default — so
 /// `cargo run -- --islands` tries the Islands layout without editing (or
 /// even having) a config file, and the next plain `cargo run` is back to
 /// whatever the file says.
@@ -840,7 +805,7 @@ comes from the file (or the built-in default when there is no file).
 /// `None` means "this flag wasn't given, leave the config value alone". Only
 /// the two mode-switch knobs and the config location are exposed — flags are
 /// a testing convenience, not a second config surface; anything richer belongs
-/// in `panel.toml`.
+/// in `config.toml`.
 ///
 /// (Historical note: Stage 14 removed the original v0.1 `--bottom` flag in
 /// favor of `edge = "bottom"` in the config file. This brings it back with
@@ -850,15 +815,15 @@ comes from the file (or the built-in default when there is no file).
 pub struct CliOverrides {
     pub style: Option<PanelStyle>,
     pub edge: Option<Edge>,
-    /// `--config-dir <dir>` (or `--config-dir=<dir>`): read `panel.toml`
-    /// from this directory instead of the `$SAOLA_CONFIG_DIR`/XDG chain —
-    /// the head of [`PanelConfig::resolve_path`]'s precedence list. Unlike
-    /// `style`/`edge` above, this one is **not** applied by [`Self::apply`]
-    /// (it isn't a `PanelConfig` field): it decides where the config *is*,
-    /// so `main` consumes it before the file is ever read, and the
-    /// live-reload watcher follows the same resolved path. It is also the
-    /// field that cost this struct its `Copy` (a `PathBuf` owns heap) —
-    /// callers clone instead, which is just as cheap for a value this
+    /// `--config-dir <dir>` (or `--config-dir=<dir>`): read `config.toml`
+    /// from this directory instead of the Midgard config folder. Only the
+    /// panel's settings move with it, not the theme; `$MIDGARD_CONFIG_DIR`
+    /// moves both. Unlike `style`/`edge` above, this one is **not** applied
+    /// by [`Self::apply`] (it isn't a `PanelConfig` field): it decides where
+    /// the config *is*, so `main` hands it to [`ConfigFile::open`] before the
+    /// file is ever read, and the live reload follows the same file. It is
+    /// also the field that cost this struct its `Copy` (a `PathBuf` owns
+    /// heap) — callers clone instead, which is just as cheap for a value this
     /// small and this rarely passed around.
     pub config_dir: Option<PathBuf>,
     /// `--help` (or `-h`): the user asked for the flag reference. Only
@@ -880,7 +845,7 @@ impl CliOverrides {
     ///
     /// Resilience matches the config file's rules: an unrecognized argument
     /// warns on stderr and is ignored — a typo on the command line must
-    /// never kill the bar, same as a typo'd knob in `panel.toml` doesn't.
+    /// never kill the bar, same as a typo'd knob in `config.toml` doesn't.
     /// If contradictory flags are given (`--ledger --islands`), the last
     /// one wins, like shadowing a shell variable.
     ///
@@ -982,39 +947,42 @@ fn parse_edge(value: &str) -> Option<Edge> {
     }
 }
 
-/// Applies `parser` to `value`; on `None`, warns (naming the offending knob
-/// and the value that didn't match) and returns `None` so the caller falls
-/// back to that knob's default — the per-knob half of the resilience rules.
-fn match_or_warn<T>(value: &str, knob: &str, parser: fn(&str) -> Option<T>) -> Option<T> {
-    let parsed = parser(value);
-    if parsed.is_none() {
-        eprintln!("saola-panel: panel.toml: unrecognized {knob} \"{value}\" — using default");
+/// A setting that is one string out of a known set: `style = "ledger"`.
+/// `None` means "use the default": the key is absent, or it holds something
+/// `parser` doesn't know, which leaves a warning.
+fn read_choice<T>(
+    table: &Table,
+    name: &str,
+    parser: fn(&str) -> Option<T>,
+    warnings: &mut Vec<String>,
+) -> Option<T> {
+    let value = table.get(name)?;
+    let choice = value.as_str().and_then(parser);
+    if choice.is_none() {
+        warnings.push(format!("unrecognized {name} {value} — using default"));
     }
-    parsed
-}
-
-/// `table.get(name)` as a string, if the key exists and its value is a TOML
-/// string. A key present but holding a non-string value (`style = 3`, say)
-/// falls through to `None` — the same "absent knob" fallback path, no
-/// separate error needed for "wrong value type" versus "missing entirely".
-fn read_str<'a>(table: &'a Table, name: &str) -> Option<&'a str> {
-    table.get(name)?.as_str()
+    choice
 }
 
 /// `table.get(name)` as an `f32`, accepting either TOML integers
-/// (`margin = 26`) or floats (`margin = 26.0`) — the style guide's own
-/// example uses bare integers, but nothing about the knob's meaning
-/// requires one. Anything else (a string, a boolean, an array) warns and
-/// defaults, the same per-knob rule every other bad value gets.
-fn read_number(table: &Table, name: &str) -> Option<f32> {
+/// (`margin = 26`) or floats (`margin = 26.0`). Anything else (a string, a
+/// boolean, an array), or a number `usable` refuses, warns and defaults.
+///
+/// TOML can also spell `nan`, which is why every caller asks for a finite
+/// number: `nan` is not equal to itself, so settings holding one would look
+/// changed on every read.
+fn read_number(
+    table: &Table,
+    name: &str,
+    usable: fn(f32) -> bool,
+    warnings: &mut Vec<String>,
+) -> Option<f32> {
     let value = table.get(name)?;
-    match number_as_f32(value) {
-        Some(number) => Some(number),
-        None => {
-            eprintln!("saola-panel: panel.toml: {name} {value} is not a number — using default");
-            None
-        }
+    let number = number_as_f32(value).filter(|number| usable(*number));
+    if number.is_none() {
+        warnings.push(format!("{name} {value} is not usable — using default"));
     }
+    number
 }
 
 fn number_as_f32(value: &Value) -> Option<f32> {
@@ -1031,77 +999,46 @@ fn number_as_f32(value: &Value) -> Option<f32> {
 /// returned even if every name inside turned out to be unknown: an empty
 /// list is a legitimate "nothing in this region" choice, not a signal to
 /// fall back to defaults — the two are different requests.
-fn read_module_list(table: &Table, list_name: &str) -> Option<Vec<ModuleName>> {
+fn read_module_list(
+    table: &Table,
+    list_name: &str,
+    warnings: &mut Vec<String>,
+) -> Option<Vec<ModuleName>> {
     let value = table.get(list_name)?;
     let Some(entries) = value.as_array() else {
-        eprintln!(
-            "saola-panel: panel.toml: {list_name} {value} is not an array of module names — using the default list"
-        );
+        warnings.push(format!(
+            "{list_name} {value} is not an array of module names — using the default list"
+        ));
         return None;
     };
-    let modules = entries
-        .iter()
-        .filter_map(|entry| {
-            // A non-string entry (`left = ["mark", 3]`) gets the same
-            // treatment as an unrecognized name: warn about that one entry
-            // and skip it, leaving the rest of the array intact.
-            let Some(name) = entry.as_str() else {
-                eprintln!(
-                    "saola-panel: panel.toml: {entry} in {list_name} is not a module name — skipped"
-                );
-                return None;
-            };
-            match ModuleName::parse(name) {
-                Some(module) => Some(module),
-                None => {
-                    eprintln!(
-                        "saola-panel: panel.toml: unknown module \"{name}\" in {list_name} — skipped"
-                    );
-                    None
-                }
-            }
-        })
-        .collect();
+    let mut modules = Vec::new();
+    for entry in entries {
+        // A non-string entry (`left = ["mark", 3]`) gets the same treatment
+        // as an unrecognized name: warn about that one entry and skip it,
+        // leaving the rest of the array intact.
+        match entry.as_str().and_then(ModuleName::parse) {
+            Some(module) => modules.push(module),
+            None => warnings.push(format!("unknown module {entry} in {list_name} — skipped")),
+        }
+    }
     Some(modules)
 }
 
-/// `table.get(name)` as a nested table — the `[window-title]`
-/// block. `None` is both "the block is absent" and "the key exists but
-/// isn't a table" (`window-title = 5`, say); the second warns once and
-/// the whole block falls back to its defaults, rather than the parse
-/// failing.
-fn read_block<'a>(table: &'a Table, name: &str) -> Option<&'a Table> {
-    let value = table.get(name)?;
-    match value.as_table() {
-        Some(block) => Some(block),
-        None => {
-            eprintln!(
-                "saola-panel: panel.toml: [{name}] {value} is not a table — using defaults for that block"
-            );
-            None
-        }
-    }
+/// Reads the `launcher = "…"` key. Unlike `mark` or `style`/`edge` (closed
+/// sets of named values), a launcher is a free-form command line, so any
+/// string is valid. Only one is special-cased: the literal `"none"`, which
+/// disables the mark's click behavior rather than being passed to
+/// `std::process::Command` as a (nonsensical) program name. An absent key
+/// resolves to [`DEFAULT_LAUNCHER`] — the mark is clickable out of the box,
+/// matching the style guide's "bare-icon menu" being a real menu trigger, not
+/// a decoration.
+fn read_launcher(table: &Table, warnings: &mut Vec<String>) -> Option<String> {
+    let command = read_choice(table, "launcher", |text| Some(text.to_owned()), warnings)
+        .unwrap_or_else(|| DEFAULT_LAUNCHER.to_owned());
+    (command != "none").then_some(command)
 }
 
-/// Reads the top-level `launcher = "…"` key. Unlike `mark` (a closed set
-/// of prefixes matched against `MarkSource::parse`) or `style`/`edge` (a
-/// closed set of named values), a launcher is a free-form shell command
-/// line — almost any string is "valid" here, there's no typo to warn about,
-/// so this has no `match_or_warn` step. Only one string is special-cased:
-/// the literal `"none"`, which disables the mark's click behavior rather
-/// than being passed to `std::process::Command` as a (nonsensical) program
-/// name. An absent key resolves to [`DEFAULT_LAUNCHER`] — the mark is
-/// clickable out of the box, matching the style guide's "bare-icon menu"
-/// being a real menu trigger, not a decoration.
-fn read_launcher(table: &Table) -> Option<String> {
-    match read_str(table, "launcher") {
-        None => Some(DEFAULT_LAUNCHER.to_string()),
-        Some("none") => None,
-        Some(command) => Some(command.to_string()),
-    }
-}
-
-/// Reads the `[window-title]` table (`max-chars = 50`,
+/// Reads the `[panel.window-title]` table (`max-chars = 50`,
 /// `overflow = "truncate"`) — the style guide §10 sketch's own block.
 ///
 /// Knob-by-knob resilience as everywhere in this module: an absent block, a
@@ -1109,16 +1046,21 @@ fn read_launcher(table: &Table) -> Option<String> {
 /// `max-chars` that isn't a positive integer each fall back to that one
 /// knob's default (warning where there is a typo to warn about) rather than
 /// discarding the block.
-fn read_window_title(table: &Table) -> WindowTitleConfig {
+fn read_window_title(table: &Table, warnings: &mut Vec<String>) -> WindowTitleConfig {
     let defaults = WindowTitleConfig::default();
-    let Some(block) = read_block(table, "window-title") else {
+    let Some(value) = table.get("window-title") else {
+        return defaults;
+    };
+    let Some(block) = value.as_table() else {
+        warnings.push(format!(
+            "window-title {value} is not a table — using its defaults"
+        ));
         return defaults;
     };
 
     WindowTitleConfig {
-        max_chars: read_max_chars(block).unwrap_or(defaults.max_chars),
-        overflow: read_str(block, "overflow")
-            .and_then(|value| match_or_warn(value, "window-title overflow", TitleOverflow::parse))
+        max_chars: read_max_chars(block, warnings).unwrap_or(defaults.max_chars),
+        overflow: read_choice(block, "overflow", TitleOverflow::parse, warnings)
             .unwrap_or(defaults.overflow),
     }
 }
@@ -1129,7 +1071,7 @@ fn read_window_title(table: &Table) -> WindowTitleConfig {
 /// `max-chars = 0` would render every title as a bare `…`, and a negative
 /// one means nothing. Both warn and default, the same per-knob rule every
 /// other bad value gets.
-fn read_max_chars(block: &Table) -> Option<usize> {
+fn read_max_chars(block: &Table, warnings: &mut Vec<String>) -> Option<usize> {
     let value = block.get("max-chars")?;
     match value.as_integer() {
         // `i64` → `usize`: the guard is what makes the conversion sound
@@ -1140,9 +1082,9 @@ fn read_max_chars(block: &Table) -> Option<usize> {
         // never cuts.
         Some(count) if count > 0 => Some(usize::try_from(count).unwrap_or(usize::MAX)),
         _ => {
-            eprintln!(
-                "saola-panel: panel.toml: window-title max-chars {value} is not a positive integer — using default"
-            );
+            warnings.push(format!(
+                "max-chars {value} is not a positive integer — using default"
+            ));
             None
         }
     }
@@ -1151,27 +1093,78 @@ fn read_max_chars(block: &Table) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::mpsc;
+    use std::time::Duration;
 
-    /// An absent file (represented here as an empty document, which is what
-    /// `PanelConfig::load_from` effectively sees when a real file is
-    /// missing and falls back before ever calling `parse`) yields exactly
-    /// today's hardcoded layout.
+    /// Parse the *contents* of a `[panel]` table (no header, so a nested
+    /// table is `[window-title]` here) the way `midgard-config` does: through
+    /// the `Deserialize` impl.
+    fn settings(body: &str) -> PanelSettings {
+        toml::from_str(body).expect("well-formed TOML")
+    }
+
+    fn parse(body: &str) -> PanelConfig {
+        settings(body).config
+    }
+
+    /// A config folder of a test's own, removed on drop. Handed to
+    /// [`ConfigFile::open`] as the `--config-dir`, so no test touches the
+    /// process environment or the real `~/.config`.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new() -> Self {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let dir =
+                std::env::temp_dir().join(format!("saola-panel-test-{}-{n}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn with(contents: &str) -> Self {
+            let folder = Self::new();
+            folder.save("config.toml", contents);
+            folder
+        }
+
+        /// Save like most editors do: a new file, renamed into place.
+        fn save(&self, name: &str, contents: &str) {
+            let part = self.0.join("part");
+            std::fs::write(&part, contents).unwrap();
+            std::fs::rename(part, self.0.join(name)).unwrap();
+        }
+
+        fn open(&self) -> ConfigFile {
+            ConfigFile::open(Some(&self.0))
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// An empty `[panel]` table yields exactly the built-in layout.
     #[test]
     fn default_config_parses() {
-        let config = PanelConfig::parse("").expect("an empty document is valid TOML");
+        let config = parse("");
         assert_eq!(config, PanelConfig::default());
     }
 
-    /// The shipped `examples/panel.toml` is documentation that has to parse:
+    /// The shipped `examples/config.toml` is documentation that has to parse:
     /// it is compiled in with `include_str!` and asserted to be exactly the
     /// built-in defaults, which is what its own header promises a reader.
     /// A knob renamed here without the example following it fails this test
     /// rather than shipping a file that warns on every boot.
     #[test]
     fn the_shipped_example_parses_to_the_defaults() {
-        let example = include_str!("../examples/panel.toml");
-        let config = PanelConfig::parse(example).expect("the shipped example must be valid TOML");
-        assert_eq!(config, PanelConfig::default());
+        let folder = Folder::with(include_str!("../examples/config.toml"));
+        let file = folder.open();
+        assert_eq!(file.startup_report(), Vec::<String>::new());
+        assert_eq!(file.settings(), &PanelSettings::default());
     }
 
     /// Every knob the style guide's panel sketch shows, set to non-default
@@ -1196,7 +1189,7 @@ mod tests {
             max-chars = 24
             overflow = "marquee"
         "##;
-        let config = PanelConfig::parse(toml).expect("well-formed TOML");
+        let config = parse(toml);
 
         assert_eq!(config.style, PanelStyle::Islands);
         assert_eq!(config.edge, Edge::Bottom);
@@ -1245,7 +1238,7 @@ mod tests {
             [window-title]
             max-chars = 24
         "##;
-        let config = PanelConfig::parse(toml).expect("well-formed TOML");
+        let config = parse(toml);
 
         assert_eq!(config.edge, Edge::Bottom);
         assert_eq!(config.window_title.max_chars, 24);
@@ -1260,105 +1253,198 @@ mod tests {
         assert_eq!(config.window_title.overflow, TitleOverflow::default());
     }
 
-    /// Syntactically invalid TOML is the one case `parse` itself rejects —
-    /// `load_from` (not exercised here, since it touches the filesystem) is
-    /// what turns this `Err` into a full-default fallback plus a warning.
+    // ---- The shared file ------------------------------------------------
+
+    /// The settings come from `[panel]`, nested table included; what other
+    /// apps wrote, and keys outside any table, are not ours.
     #[test]
-    fn garbage_is_rejected_by_parse() {
-        let result = PanelConfig::parse("this is not = = valid toml [[[");
-        assert!(result.is_err());
-    }
-
-    /// `load_from`'s fallback path, exercised directly against a temp file
-    /// so the "malformed file → full defaults" resilience rule is proven
-    /// end to end, not just at the `parse` layer.
-    #[test]
-    fn garbage_file_falls_back_to_defaults() {
-        let dir = std::env::temp_dir();
-        let path = dir.join(format!(
-            "saola-panel-test-garbage-{}.toml",
-            std::process::id()
-        ));
-        std::fs::write(&path, "this is not = = valid toml [[[").unwrap();
-
-        let config = PanelConfig::load_from(&path);
-
-        std::fs::remove_file(&path).ok();
-        assert_eq!(config, PanelConfig::default());
-    }
-
-    /// The live-reload loader's three outcomes (see [`PanelConfig::
-    /// reload_from`]'s doc comment for why the malformed case differs from
-    /// boot): a valid file loads, a *deleted* file reverts to defaults, and
-    /// a malformed file answers `None` — "keep the running config" — rather
-    /// than flashing the panel back to the stock layout mid-edit.
-    #[test]
-    fn reload_keeps_the_running_config_on_a_malformed_file() {
-        let dir = std::env::temp_dir();
-        let path = dir.join(format!(
-            "saola-panel-test-reload-{}.toml",
-            std::process::id()
-        ));
-
-        std::fs::write(&path, r#"edge = "bottom""#).unwrap();
-        let reloaded = PanelConfig::reload_from(&path).expect("a valid file must load");
-        assert_eq!(reloaded.edge, Edge::Bottom);
-
-        std::fs::write(&path, "this is not = = valid toml [[[").unwrap();
-        assert_eq!(
-            PanelConfig::reload_from(&path),
-            None,
-            "a malformed file must keep the current config, not reset it"
+    fn settings_come_from_the_panel_table_of_the_shared_file() {
+        let folder = Folder::with(
+            "style = \"islands\"\n\
+             [lockscreen]\nedge = 5\n\
+             [panel]\nedge = \"bottom\"\n\
+             [panel.window-title]\nmax-chars = 24\n",
         );
+        let file = folder.open();
 
-        std::fs::remove_file(&path).ok();
-        assert_eq!(
-            PanelConfig::reload_from(&path),
-            Some(PanelConfig::default()),
-            "a deleted file is a real edit: revert to defaults"
-        );
+        let config = &file.settings().config;
+        assert_eq!(config.edge, Edge::Bottom);
+        assert_eq!(config.window_title.max_chars, 24);
+        assert_eq!(config.style, PanelStyle::Ledger);
+        assert_eq!(file.startup_report(), Vec::<String>::new());
     }
 
-    /// A missing file is not an error at all — same defaults, no warning
-    /// path exercised (nothing to assert on stderr here, but the important
-    /// thing is that this does not panic and does not fail the parse).
+    /// A file without `[panel]` is somebody else's settings, not a mistake.
     #[test]
-    fn missing_file_falls_back_to_defaults() {
-        let path = std::env::temp_dir().join("saola-panel-test-definitely-missing.toml");
-        std::fs::remove_file(&path).ok();
-
-        let config = PanelConfig::load_from(&path);
-
-        assert_eq!(config, PanelConfig::default());
+    fn a_file_without_a_panel_table_gives_the_defaults_silently() {
+        let folder = Folder::with("[lockscreen]\nblur = true\n");
+        let file = folder.open();
+        assert_eq!(file.settings(), &PanelSettings::default());
+        assert_eq!(file.startup_report(), Vec::<String>::new());
     }
 
-    /// A missing `panel.toml` with a stale `panel.kdl` beside it still
-    /// resolves to defaults — the migration hint is a warning, not an error,
-    /// and must not change what the panel starts with. The pair lives in a
-    /// temp directory of this test's own (a process-id'd name, so parallel
-    /// test threads and concurrent `cargo test` runs never share it) with
-    /// the *real* fixed file names, which is what makes this exercise
-    /// [`warn_if_stale_kdl_sibling`]'s actual `with_file_name("panel.kdl")`
-    /// lookup rather than a stand-in for it.
+    /// A broken file starts the panel with the defaults and one line that
+    /// names the file and the line in it.
     #[test]
-    fn missing_toml_with_a_stale_kdl_sibling_still_falls_back_to_defaults() {
-        let dir =
-            std::env::temp_dir().join(format!("saola-panel-test-migration-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let toml_path = dir.join("panel.toml");
-        let kdl_path = dir.join("panel.kdl");
-        std::fs::remove_file(&toml_path).ok();
-        std::fs::write(&kdl_path, "panel { edge \"bottom\" }").unwrap();
+    fn a_broken_file_starts_with_the_defaults_and_is_reported() {
+        for contents in ["[panel]\nedge = = \"bottom\"\n", "\npanel = 5\n"] {
+            let folder = Folder::with(contents);
+            let file = folder.open();
+            assert_eq!(file.settings(), &PanelSettings::default());
 
-        let config = PanelConfig::load_from(&toml_path);
+            let report = file.startup_report();
+            assert_eq!(report.len(), 1, "{report:?}");
+            let place = format!("{}:2:", folder.0.join("config.toml").display());
+            assert!(report[0].starts_with("saola-panel: "), "{report:?}");
+            assert!(report[0].contains(&place), "{report:?}");
+            assert!(report[0].contains("using the default"), "{report:?}");
+        }
+    }
 
-        std::fs::remove_file(&kdl_path).ok();
-        std::fs::remove_dir(&dir).ok();
-        assert_eq!(
-            config,
-            PanelConfig::default(),
-            "a leftover panel.kdl is a hint, never a config source"
-        );
+    /// Every kind of bad value costs only its own setting, and is reported by
+    /// name.
+    #[test]
+    fn an_invalid_value_defaults_alone_and_is_reported() {
+        for (line, name) in [
+            ("style = \"cloud\"", "style"),
+            ("style = 3", "style"),
+            ("margin = \"wide\"", "margin"),
+            ("margin = nan", "margin"),
+            ("height = 0", "height"),
+            ("height = -40", "height"),
+            ("height = inf", "height"),
+            ("left = \"mark\"", "left"),
+            (
+                "center = [\"clock\", \"niri-columns\", \"weather\"]",
+                "weather",
+            ),
+            ("mark = \"builtin:bogus\"", "mark"),
+            ("launcher = 7", "launcher"),
+            ("claude-icon = \"clod\"", "claude-icon"),
+            ("window-title = 5", "window-title"),
+            ("window-title.max-chars = 0", "max-chars"),
+            ("height = 99999999999999999999", "height"),
+            (
+                "window-title.max-chars = 99999999999999999999",
+                "window-title",
+            ),
+            ("window-title.overflow = \"scroll\"", "overflow"),
+        ] {
+            let folder = Folder::with(&format!("[panel]\n{line}\nedge = \"bottom\"\n"));
+            let file = folder.open();
+            let expected = PanelConfig {
+                edge: Edge::Bottom,
+                ..PanelConfig::default()
+            };
+            assert_eq!(file.settings().config, expected, "{line}");
+
+            let report = file.startup_report();
+            assert_eq!(report.len(), 1, "{line}: {report:?}");
+            assert!(report[0].contains("config.toml: [panel]"), "{report:?}");
+            assert!(report[0].contains(name), "{report:?}");
+        }
+    }
+
+    /// Only what was not reported before is worth a line on a reload.
+    #[test]
+    fn a_warning_is_reported_once() {
+        let before = settings("style = 3").warnings;
+        let now = settings("style = 3\nedge = 4").warnings;
+        assert_eq!(new_warnings(&before, &before), Vec::<String>::new());
+
+        let new = new_warnings(&before, &now);
+        assert_eq!(new.len(), 1, "{new:?}");
+        assert!(new[0].contains("edge"), "{new:?}");
+    }
+
+    /// The live reload against a real file: a save arrives as new settings, a
+    /// broken save arrives as an error without any settings (so the panel has
+    /// nothing to replace its own with), and the next good save works again.
+    ///
+    /// The stream is drained on a thread, so that a missing event is a failed
+    /// test instead of one that never ends.
+    #[test]
+    fn a_running_panel_hears_of_every_save() {
+        let folder = Folder::with("[panel]\nedge = \"top\"\n");
+        let file = folder.open();
+        let (out, saved) = mpsc::channel();
+        let mut stream = Box::pin(events(&file));
+        std::thread::spawn(move || {
+            use iced::futures::{executor::block_on, StreamExt};
+            while let Some(event) = block_on(stream.next()) {
+                if out.send(event).is_err() {
+                    return;
+                }
+            }
+        });
+        let next = || {
+            saved
+                .recv_timeout(Duration::from_secs(10))
+                .expect("a save must be reported")
+        };
+
+        folder.save("config.toml", "[panel]\nedge = \"bottom\"\n");
+        match next() {
+            Event::Changed(settings) => assert_eq!(settings.config.edge, Edge::Bottom),
+            other => panic!("expected new settings, got {other:?}"),
+        }
+
+        folder.save("config.toml", "[panel]\nedge = = \"top\"\n");
+        match next() {
+            Event::Error(error) => {
+                let line = refused_file_warning(&error, "keeping the current settings");
+                assert!(line.contains("config.toml:2:"), "{line}");
+                assert!(line.ends_with("keeping the current settings"), "{line}");
+            }
+            other => panic!("expected an error, got {other:?}"),
+        }
+
+        folder.save("config.toml", "[panel]\nstyle = \"islands\"\n");
+        match next() {
+            Event::Changed(settings) => {
+                assert_eq!(settings.config.style, PanelStyle::Islands);
+                assert_eq!(settings.config.edge, Edge::Top);
+            }
+            other => panic!("expected new settings, got {other:?}"),
+        }
+
+        // A typo that changes no setting still has to be reported.
+        folder.save("config.toml", "[panel]\nstyle = \"islands\"\nedge = 5\n");
+        match next() {
+            Event::Changed(settings) => assert_eq!(settings.warnings.len(), 1),
+            other => panic!("expected a warning, got {other:?}"),
+        }
+    }
+
+    /// An old settings file is pointed out, with where its settings go now.
+    /// `panel.toml` is the one named when both old names are there.
+    #[test]
+    fn a_leftover_settings_file_is_reported_with_its_new_location() {
+        let old = Folder::new();
+        let new = Path::new("/home/test-user/.config/midgard");
+        assert_eq!(leftover_warning_in(&old.0, new), None);
+
+        for name in ["panel.kdl", "panel.toml"] {
+            old.save(name, "edge = \"bottom\"\n");
+            let warning = leftover_warning_in(&old.0, new).expect("a leftover file");
+            let path = old.0.join(name).display().to_string();
+            assert!(warning.starts_with("saola-panel: "), "{warning}");
+            assert!(warning.contains(&path), "{warning}");
+            assert!(
+                warning.contains("/home/test-user/.config/midgard/config.toml"),
+                "{warning}"
+            );
+            assert!(warning.contains("[panel]"), "{warning}");
+        }
+    }
+
+    /// ...and it is never a source of settings, not even in the folder that
+    /// is being read.
+    #[test]
+    fn a_leftover_settings_file_is_not_read() {
+        let folder = Folder::with("[panel]\n");
+        folder.save("panel.toml", "edge = \"bottom\"\n");
+        assert_eq!(folder.open().settings(), &PanelSettings::default());
     }
 
     /// An unknown module name in a list is skipped, but its known
@@ -1368,7 +1454,7 @@ mod tests {
         let toml = r##"
             right = ["volume", "weather", "battery"]
         "##;
-        let config = PanelConfig::parse(toml).expect("well-formed TOML");
+        let config = parse(toml);
 
         assert_eq!(
             config.right,
@@ -1387,7 +1473,7 @@ mod tests {
             left = "mark"
             right = ["battery"]
         "##;
-        let config = PanelConfig::parse(toml).expect("well-formed TOML");
+        let config = parse(toml);
 
         assert_eq!(
             config.left,
@@ -1408,7 +1494,7 @@ mod tests {
         let toml = r##"
             center = ["clock", 3, "niri-columns"]
         "##;
-        let config = PanelConfig::parse(toml).expect("well-formed TOML");
+        let config = parse(toml);
 
         assert_eq!(
             config.center,
@@ -1426,7 +1512,7 @@ mod tests {
             edge = "bottom"
             window-title = 5
         "##;
-        let config = PanelConfig::parse(toml).expect("well-formed TOML");
+        let config = parse(toml);
 
         assert_eq!(config.window_title, WindowTitleConfig::default());
         assert_eq!(
@@ -1443,7 +1529,7 @@ mod tests {
         let toml = r##"
             left = []
         "##;
-        let config = PanelConfig::parse(toml).expect("well-formed TOML");
+        let config = parse(toml);
         assert_eq!(config.left, Vec::new());
         // The un-mentioned regions still default.
         assert_eq!(config.right, PanelConfig::default().right);
@@ -1451,7 +1537,7 @@ mod tests {
 
     /// The name → variant mapping that module lists compose regions from —
     /// this is the pure core `main.rs`'s per-region `row(...)` calls rely
-    /// on to turn a `panel.toml` array into the actual bar layout.
+    /// on to turn a `config.toml` array into the actual bar layout.
     #[test]
     fn module_list_maps_names_to_module_name_variants() {
         assert_eq!(ModuleName::parse("mark"), Some(ModuleName::Mark));
@@ -1481,7 +1567,7 @@ mod tests {
         );
         // Every name in the style guide's own sketch now maps to a real
         // module, so the `None` arm's job is typos and names from a newer
-        // `panel.toml` than this build.
+        // `config.toml` than this build.
         assert_eq!(ModuleName::parse("weather"), None);
         assert_eq!(ModuleName::parse("not-a-real-module"), None);
     }
@@ -1492,7 +1578,7 @@ mod tests {
             ("builtin:mannaz", MarkSource::BuiltinMannaz),
             ("builtin:mannaz-plain", MarkSource::BuiltinMannazPlain),
         ] {
-            let config = PanelConfig::parse(&format!("mark = \"{value}\"")).unwrap();
+            let config = parse(&format!("mark = \"{value}\""));
             assert_eq!(config.mark, mark, "{value}");
         }
     }
@@ -1501,7 +1587,7 @@ mod tests {
     #[test]
     fn absent_or_unknown_mark_falls_back_to_woven_mannaz() {
         for toml in ["", "mark = \"builtin:bogus\""] {
-            let config = PanelConfig::parse(toml).unwrap();
+            let config = parse(toml);
             assert_eq!(config.mark, MarkSource::BuiltinMannaz, "{toml:?}");
         }
         assert_eq!(PanelConfig::default().mark, MarkSource::BuiltinMannaz);
@@ -1539,10 +1625,10 @@ mod tests {
         );
         assert_eq!(ClaudeIcon::parse("sparkle"), None);
 
-        let absent = PanelConfig::parse("").expect("well-formed TOML");
+        let absent = parse("");
         assert_eq!(absent.claude_icon, ClaudeIcon::Anthropic);
 
-        let typo = PanelConfig::parse(r#"claude-icon = "clod""#).expect("well-formed TOML");
+        let typo = parse(r#"claude-icon = "clod""#);
         assert_eq!(typo.claude_icon, ClaudeIcon::Anthropic);
     }
 
@@ -1553,14 +1639,13 @@ mod tests {
     /// line, not a closed set of named values.
     #[test]
     fn launcher_directive_parses_all_three_forms() {
-        let absent = PanelConfig::parse("").expect("well-formed TOML");
+        let absent = parse("");
         assert_eq!(absent.launcher, Some(DEFAULT_LAUNCHER.to_string()));
 
-        let disabled = PanelConfig::parse(r#"launcher = "none""#).expect("well-formed TOML");
+        let disabled = parse(r#"launcher = "none""#);
         assert_eq!(disabled.launcher, None);
 
-        let custom =
-            PanelConfig::parse(r#"launcher = "wofi --show drun""#).expect("well-formed TOML");
+        let custom = parse(r#"launcher = "wofi --show drun""#);
         assert_eq!(custom.launcher, Some("wofi --show drun".to_string()));
     }
 
@@ -1569,21 +1654,19 @@ mod tests {
     /// guide's defaults (50 characters, truncate).
     #[test]
     fn window_title_block_parses_both_knobs_independently() {
-        let absent = PanelConfig::parse("").expect("well-formed TOML");
+        let absent = parse("");
         assert_eq!(absent.window_title, WindowTitleConfig::default());
         assert_eq!(absent.window_title.max_chars, DEFAULT_TITLE_MAX_CHARS);
         assert_eq!(absent.window_title.overflow, TitleOverflow::Truncate);
 
-        let empty = PanelConfig::parse("[window-title]").expect("well-formed TOML");
+        let empty = parse("[window-title]");
         assert_eq!(empty.window_title, WindowTitleConfig::default());
 
-        let only_chars =
-            PanelConfig::parse("[window-title]\nmax-chars = 12").expect("well-formed TOML");
+        let only_chars = parse("[window-title]\nmax-chars = 12");
         assert_eq!(only_chars.window_title.max_chars, 12);
         assert_eq!(only_chars.window_title.overflow, TitleOverflow::Truncate);
 
-        let only_overflow =
-            PanelConfig::parse("[window-title]\noverflow = \"marquee\"").expect("well-formed TOML");
+        let only_overflow = parse("[window-title]\noverflow = \"marquee\"");
         assert_eq!(
             only_overflow.window_title.max_chars,
             DEFAULT_TITLE_MAX_CHARS
@@ -1606,8 +1689,7 @@ mod tests {
         );
         assert_eq!(TitleOverflow::parse("scroll"), None);
 
-        let typo =
-            PanelConfig::parse("[window-title]\noverflow = \"scroll\"").expect("well-formed TOML");
+        let typo = parse("[window-title]\noverflow = \"scroll\"");
         assert_eq!(typo.window_title.overflow, TitleOverflow::Truncate);
     }
 
@@ -1617,7 +1699,7 @@ mod tests {
     fn a_nonsense_max_chars_falls_back_without_taking_the_block_down() {
         for bad in ["0", "-5", "\"fifty\"", "12.5"] {
             let toml = format!("[window-title]\nmax-chars = {bad}\noverflow = \"marquee\"");
-            let config = PanelConfig::parse(&toml).expect("well-formed TOML");
+            let config = parse(&toml);
             assert_eq!(
                 config.window_title.max_chars, DEFAULT_TITLE_MAX_CHARS,
                 "max-chars {bad} should have defaulted"
@@ -1681,12 +1763,11 @@ mod tests {
     /// the two numeric knobs.
     #[test]
     fn margin_and_height_accept_integers_and_floats_only() {
-        let numbers = PanelConfig::parse("margin = 26\nheight = 40.5").expect("well-formed TOML");
+        let numbers = parse("margin = 26\nheight = 40.5");
         assert_eq!(numbers.margin, Some(26.0));
         assert_eq!(numbers.height, Some(40.5));
 
-        let nonsense =
-            PanelConfig::parse("margin = \"twenty\"\nheight = true").expect("well-formed TOML");
+        let nonsense = parse("margin = \"twenty\"\nheight = true");
         assert_eq!(nonsense.margin, None);
         assert_eq!(nonsense.height, None);
     }
@@ -1695,35 +1776,31 @@ mod tests {
     /// the same config as one without it.
     #[test]
     fn a_leftover_colors_table_changes_nothing() {
-        let config = PanelConfig::parse("[colors]\nink = \"#123456\"\n").expect("valid TOML");
+        let config = parse("[colors]\nink = \"#123456\"\n");
         assert_eq!(config, PanelConfig::default());
     }
 
-    /// ...but the boot load says so, naming the file and the replacement.
-    /// Any `colors` key counts, whatever it holds.
+    /// ...but a warning names the replacement. Any `colors` key counts,
+    /// whatever it holds.
     #[test]
     fn a_leftover_colors_table_is_reported_with_its_replacement() {
-        let path = Path::new("/etc/saola/panel.toml");
         for contents in [
             "edge = \"top\"\n[colors]\naccent = \"#123456\"\n",
             "[colors]\n",
             "colors = \"terracotta\"\n",
         ] {
-            let warning = retired_colors_warning(path, contents)
-                .unwrap_or_else(|| panic!("no warning for {contents:?}"));
-            assert!(warning.contains("/etc/saola/panel.toml"), "{warning}");
-            assert!(warning.contains("[colors]"), "{warning}");
-            assert!(warning.contains("extends"), "{warning}");
+            let warnings = settings(contents).warnings;
+            assert_eq!(warnings.len(), 1, "{contents:?}: {warnings:?}");
+            assert!(warnings[0].contains("colors"), "{warnings:?}");
+            assert!(warnings[0].contains("extends"), "{warnings:?}");
         }
     }
 
-    /// Nothing to say about a file without the table, or about one that
-    /// doesn't parse at all (the parse error is reported on its own).
+    /// Nothing to say about a table without it.
     #[test]
-    fn a_file_without_a_colors_table_is_not_reported() {
-        let path = Path::new("panel.toml");
-        for contents in ["", "style = \"islands\"\n", "[colors\n"] {
-            assert_eq!(retired_colors_warning(path, contents), None);
+    fn a_table_without_colors_is_not_reported() {
+        for contents in ["", "style = \"islands\"\n"] {
+            assert_eq!(settings(contents).warnings, Vec::<String>::new());
         }
     }
 
@@ -1788,7 +1865,7 @@ mod tests {
             assert!(HELP.contains(flag), "HELP is missing {flag}");
         }
         assert!(
-            HELP.contains("panel.toml"),
+            HELP.contains("~/.config/midgard/config.toml"),
             "HELP must name the config file the flags override"
         );
     }
@@ -1860,13 +1937,13 @@ mod tests {
         assert_eq!(
             CliOverrides::parse(["--config-dir", ""]).config_dir,
             None,
-            "an empty value must not resolve to a cwd-relative panel.toml"
+            "an empty value must not resolve to a cwd-relative config.toml"
         );
     }
 
-    /// The directory resolution chain, rung by rung: the flag beats
+    /// Where an old settings file is looked for, rung by rung: the flag beats
     /// `$SAOLA_CONFIG_DIR` beats `$XDG_CONFIG_HOME/saola` beats
-    /// `~/.config/saola` beats nothing. Exercises `config_dir_from`
+    /// `~/.config/saola` beats nothing. Exercises `old_config_dir`
     /// directly (env values as arguments) for the same no-races reason as
     /// `tilde_expands_against_a_given_home`.
     #[test]
@@ -1877,26 +1954,26 @@ mod tests {
         let home = || Some(std::ffi::OsString::from("/home/test-user"));
 
         assert_eq!(
-            config_dir_from(cli, saola(), xdg(), home()),
+            old_config_dir(cli, saola(), xdg(), home()),
             Some(PathBuf::from("/cli/dir")),
             "the flag beats everything"
         );
         assert_eq!(
-            config_dir_from(None, saola(), xdg(), home()),
+            old_config_dir(None, saola(), xdg(), home()),
             Some(PathBuf::from("/saola/dir")),
             "$SAOLA_CONFIG_DIR beats the XDG chain"
         );
         assert_eq!(
-            config_dir_from(None, None, xdg(), home()),
+            old_config_dir(None, None, xdg(), home()),
             Some(PathBuf::from("/xdg/saola")),
             "$XDG_CONFIG_HOME gets the saola/ namespace joined on"
         );
         assert_eq!(
-            config_dir_from(None, None, None, home()),
+            old_config_dir(None, None, None, home()),
             Some(PathBuf::from("/home/test-user/.config/saola")),
             "the spec's ~/.config fallback"
         );
-        assert_eq!(config_dir_from(None, None, None, None), None);
+        assert_eq!(old_config_dir(None, None, None, None), None);
     }
 
     /// An env var set to the empty string is unset, per the XDG spec's own
@@ -1909,10 +1986,10 @@ mod tests {
         let home = Some(std::ffi::OsString::from("/home/test-user"));
 
         assert_eq!(
-            config_dir_from(None, empty(), empty(), home),
+            old_config_dir(None, empty(), empty(), home),
             Some(PathBuf::from("/home/test-user/.config/saola"))
         );
-        assert_eq!(config_dir_from(None, empty(), empty(), empty()), None);
+        assert_eq!(old_config_dir(None, empty(), empty(), empty()), None);
     }
 
     /// `apply` overwrites exactly the fields a flag set — a config whose
@@ -1921,7 +1998,7 @@ mod tests {
     #[test]
     fn cli_apply_only_touches_set_fields() {
         let toml = "style = \"islands\"\nedge = \"top\"";
-        let mut config = PanelConfig::parse(toml).expect("well-formed TOML");
+        let mut config = parse(toml);
 
         CliOverrides::parse(["--bottom"]).apply(&mut config);
         assert_eq!(config.style, PanelStyle::Islands, "file value kept");

@@ -1,21 +1,26 @@
-# saola-panel configuration — panel.toml
+# saola-panel configuration — the [panel] table of config.toml
 #
 # This is documentation, not the live config: the panel never reads this
-# file. Copy whichever parts you want into your own config at
-# <config-dir>/panel.toml, where the directory resolves most-specific-first:
-# the --config-dir flag, then $SAOLA_CONFIG_DIR, then
-# $XDG_CONFIG_HOME/saola, then ~/.config/saola (the usual place). The
-# panel reads that path at boot and watches it afterwards, so edits apply
-# live on save (a save that doesn't parse keeps the running config and
-# warns on stderr; deleting the file reverts to the defaults).
+# file. Copy whichever parts you want into ~/.config/midgard/config.toml,
+# the settings file all Midgard apps share. Each app has its own table in
+# it, and [panel] is this one's; leave the other tables alone.
 #
-# Every knob below is optional. If a knob (or the whole file) is missing,
+# $MIDGARD_CONFIG_DIR, then $XDG_CONFIG_HOME/midgard, replace the folder,
+# and the --config-dir flag replaces it for one run of the panel. Without a
+# file there, /etc/xdg/midgard/config.toml is read.
+#
+# Edits apply live on save, also when the file or its folder did not exist
+# when the panel started. A save that doesn't parse keeps the running
+# settings and reports the line on stderr; deleting the file reverts to the
+# defaults.
+#
+# Every knob below is optional. If a knob (or the whole table) is missing,
 # the panel falls back to exactly the values shown here — this example
 # *is* the built-in default, written out for reference, not a
 # recommendation to override everything. Two knobs (`margin` and `height`)
 # are shown *commented out*: their defaults are design-system tokens rather
 # than fixed numbers, so writing them here would pin values the theme is
-# meant to own. A unit test parses this very file
+# meant to own. A unit test loads this very file
 # and asserts it produces the built-in defaults, so what you read
 # here cannot drift from what the panel does. If the file fails to parse at
 # all, the panel prints one warning to stderr and starts with these same
@@ -23,13 +28,17 @@
 # start over a config typo. A single bad knob (an unrecognized `style`, a
 # `max-chars` of zero, an unknown module name in a list)
 # only resets *that* knob to its default and prints its own warning — it
-# does not throw away the rest of the file.
+# does not throw away the rest of the table.
 #
-# There is no [panel] wrapper table: every knob is a bare top-level key,
-# the same shape every other Saola component's config file has. The
-# nested block ([window-title]) comes last, because a TOML table header
-# ends the top-level section — any bare key written after it would belong
-# to that table instead.
+# The nested table ([panel.window-title]) comes last, because a TOML table
+# header ends the table before it — any [panel] key written after it would
+# belong to that table instead.
+#
+# A ~/.config/saola/panel.toml from an older version is no longer read. To
+# move it: put its settings under [panel], and rename [window-title] to
+# [panel.window-title].
+
+[panel]
 
 # The two layouts the Saola design system defines. "ledger" is one
 # floating bar spanning the screen (the default, and what you're
@@ -149,13 +158,12 @@ claude-icon = "anthropic"
 #                              screen: a title that fits, or a window
 #                              losing focus, renders exactly like
 #                              "truncate" and ticks nothing.
-[window-title]
+[panel.window-title]
 max-chars = 50
 overflow = "truncate" # or "marquee"
 
 # There are no color settings here. The panel follows the shared Midgard
 # theme: pick a theme and light or dark mode in ~/.config/midgard/theme.toml,
 # and for colors of your own write a theme file that `extends` a built-in
-# one. Changes there restyle the running panel, but only if ~/.config/midgard
-# exists before the panel starts (JorDunn/libmidgard#169). A [colors] table
-# from an older config is ignored, with one hint at start-up.
+# one. Changes there restyle the running panel. A `colors` table from an
+# older config is ignored, with a hint on stderr.

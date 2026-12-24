@@ -7,7 +7,7 @@ defined; this panel hardcodes no color or size of its own.
 
 Two layout styles, one renderer: **ledger** (one floating bar, left / center / right) and
 **islands** (separate solid clusters floating over the wallpaper). Both read the same
-`panel.toml` module lists and compose the same per-module views — see
+module lists and compose the same per-module views — see
 [Configuring it](#configuring-it). Colors and shapes come from the selected
 [theme](#themes).
 
@@ -26,24 +26,23 @@ cargo test
 cargo run
 ```
 
-There is no `--bottom` flag anymore (Stage 14 replaced it — see
-[Configuring it](#configuring-it)): the panel reads `~/.config/saola/panel.toml` at
-boot, and everything about its layout — style, edge, margin, height, module lists,
-mark — comes from that file. Colors and shapes come from the [theme](#themes). Config
-changes apply **live**: the panel watches the file (inotify) and re-applies it on save — no restart needed. A
-save that doesn't parse keeps the running config (with a warning on stderr) rather
-than resetting the bar mid-edit; deleting the file reverts to the defaults. The one
-thing a running panel can't pick up is a config *directory* created after boot —
-creating `~/.config/saola/` itself needs one restart, after which edits are live.
+The panel reads its settings from the `[panel]` table of `~/.config/midgard/config.toml`
+(see [Configuring it](#configuring-it)). Everything about its layout — style, edge,
+margin, height, module lists, mark — comes from there. Colors and shapes come from the
+[theme](#themes). Changes apply **live**: the panel follows the file (inotify) and
+re-applies it on save — no restart needed, also when the file or its folder did not
+exist at start-up. A save that doesn't parse keeps the running settings (with a warning
+on stderr) rather than resetting the bar mid-edit; deleting the file reverts to the
+defaults.
 
-For quick manual testing without editing the config file, five CLI flags override
-whatever `panel.toml` says for that one run only: `--ledger` / `--islands`,
-`--top` / `--bottom`, and `--config-dir <dir>` (also spelled `--config-dir=<dir>`) —
-the last reads `panel.toml` from a different directory entirely, so you can iterate
-on a scratch config (`cargo run -- --config-dir /tmp/panel-test`) while your real
-session's panel keeps running against the default, with live-reload following the
-override. They exist purely as a development convenience (see
-`main.rs`/`config::CliOverrides`) — `panel.toml` is the real interface.
+For quick manual testing without editing the config file, five CLI flags override the
+file for that one run only: `--ledger` / `--islands`, `--top` / `--bottom`, and
+`--config-dir <dir>` (also spelled `--config-dir=<dir>`) — the last reads `config.toml`
+from a different directory entirely, so you can iterate on a scratch config
+(`cargo run -- --config-dir /tmp/panel-test`) while your real session's panel keeps
+running against the default, with live-reload following the override. They exist purely
+as a development convenience (see `main.rs`/`config::CliOverrides`) — `config.toml` is
+the real interface.
 
 ### Installing on Arch
 
@@ -76,42 +75,53 @@ install, copy it to `~/.config/systemd/user/`, point `ExecStart` at your binary
 
 ## Configuring it
 
-`~/.config/saola/panel.toml`. The directory resolves most-specific-first:
+The settings are the `[panel]` table of `~/.config/midgard/config.toml`, the file all
+Midgard apps share. Each app has its own table in it. The first of these that has a
+`config.toml` is read; files are not merged:
 
-1. `--config-dir <dir>` (a per-run override, for testing)
-2. `$SAOLA_CONFIG_DIR` — the Saola desktop's own variable, for a session manager to
-   export once; scoped to Saola alone, unlike `$XDG_CONFIG_HOME` below, which
-   relocates every application's config
-3. `$XDG_CONFIG_HOME/saola` (the XDG base-directory spec)
-4. `~/.config/saola` (the spec's fallback for an unset `$XDG_CONFIG_HOME`)
+1. The Midgard config folder: `--config-dir <dir>` (a per-run override, for testing),
+   else `$MIDGARD_CONFIG_DIR`, else `$XDG_CONFIG_HOME/midgard`, else `~/.config/midgard`
+2. `midgard/config.toml` in each folder of `$XDG_CONFIG_DIRS` (default `/etc/xdg`)
 
-An env var set to the empty string counts as unset, per the XDG spec's own rule.
-Every knob is optional. [`examples/panel.toml`](examples/panel.toml) documents every
-key at its built-in default. When you copy it into your config unchanged, nothing
-changes. Read it before you edit your own copy.
+A variable set to the empty string counts as unset. Every setting is optional.
+[`examples/config.toml`](examples/config.toml) documents every key at its built-in
+default. When you copy it into your config unchanged, nothing changes. Read it before you
+edit your own copy.
 
-If `panel.kdl` remains in the config directory and no `panel.toml` file exists, the
-panel ignores `panel.kdl`. It prints a one-line hint on stderr that tells you to
-migrate.
+### Moving from `panel.toml`
+
+Older versions read `~/.config/saola/panel.toml` (and before that `panel.kdl`). The panel
+no longer reads either. While one is still there, it prints one line on stderr at start-up
+that names the file and the new location. To move your settings:
+
+1. Put the contents of `panel.toml` under a `[panel]` header in
+   `~/.config/midgard/config.toml`. A `panel.kdl` has the same setting names, but its
+   values have to be rewritten as TOML first.
+2. Rename `[window-title]` to `[panel.window-title]`.
+3. Delete the old file.
+
+`$SAOLA_CONFIG_DIR` no longer chooses the config folder; set `$MIDGARD_CONFIG_DIR` instead.
+It moves the theme files as well.
 
 The resilience contract, because a status bar must never fail to start over a config
 typo:
 
 | Situation | Result |
 |---|---|
-| No `panel.toml` at all | Built-in defaults, silent |
-| File present, not valid TOML | One `eprintln!` naming the file + the parse error, then the **whole file** falls back to defaults |
-| One knob's value is nonsense (bad `style`/`edge`/`mark` string) | A warning naming that knob; **only that field** defaults, the rest of the document still applies |
+| No `config.toml`, or no `[panel]` table in it | Built-in defaults, silent |
+| File present, not valid TOML | One line on stderr with the file, the line number and the error. At start-up the panel uses the defaults; a running panel keeps its settings |
+| One knob's value is nonsense (bad `style`/`edge`/`mark` string, a `height` below 1) | A warning naming that knob; **only that field** defaults, the rest of the table still applies |
 | An unknown module name in a list | A warning naming it; **that entry** is dropped, the rest of the list loads |
 | A list present but explicitly empty (`left = []`) | That region is really empty — distinct from the key being absent, which uses the region's default list |
 
-Top-level keys: `style` (`"ledger"` / `"islands"`), `edge` (`"top"` / `"bottom"`),
+Keys of `[panel]`: `style` (`"ledger"` / `"islands"`), `edge` (`"top"` / `"bottom"`),
 `margin`, `height`, the `left` / `center` / `right` module-list arrays, `mark`
 (`"builtin:mannaz"` (default) / `"builtin:mannaz-plain"` / `"builtin:horns"` /
 `"builtin:notch"` / `"file:<path>"` / `"none"`), `launcher`,
-`claude-icon`, and a `[window-title]` table (`max-chars`, `overflow`):
+`claude-icon`, and a `[panel.window-title]` table (`max-chars`, `overflow`):
 
 ```toml
+[panel]
 style = "ledger"
 edge = "top"
 margin = 20
@@ -125,12 +135,12 @@ mark = "builtin:mannaz"
 launcher = "fuzzel"
 claude-icon = "anthropic"
 
-[window-title]
+[panel.window-title]
 max-chars = 50
 overflow = "truncate"
 ```
 
-See [`examples/panel.toml`](examples/panel.toml) for the full key set and every default
+See [`examples/config.toml`](examples/config.toml) for the full key set and every default
 value.
 
 ## Themes
@@ -151,17 +161,14 @@ A change to `theme.toml`, to the selected theme file or to the system's light or
 mode restyles the running panel. One exception: a theme with a different UI font needs a
 panel restart.
 
-**`~/.config/midgard` must exist before the panel starts**, or the panel does not follow
-theme changes until you restart it
-([libmidgard#169](https://github.com/JorDunn/libmidgard/issues/169)). Create it once with
-`mkdir -p ~/.config/midgard`. This folder is separate from the `panel.toml` folder above,
-and `--config-dir` does not move it. `$MIDGARD_CONFIG_DIR`, then
-`$XDG_CONFIG_HOME/midgard`, override it.
+`theme.toml` sits next to `config.toml`, and `$MIDGARD_CONFIG_DIR`, then
+`$XDG_CONFIG_HOME/midgard`, replace the folder for both. `--config-dir` does not move the
+theme.
 
 ### Your own colors
 
-`panel.toml` no longer has a `[colors]` table. A table left over from an older config is
-ignored, with one hint at start-up. To change colors, write a theme file that `extends` a
+The panel has no color settings of its own. A `colors` table left over from an older config
+is ignored, with a hint on stderr. To change colors, write a theme file that `extends` a
 built-in theme. For example, `~/.config/midgard/themes/my-classic.toml` changes the
 colors of Classic. The `ink`, `ivory` and `terracotta` entries take the place of the old
 `ink`, `paper` and `accent` keys:
@@ -184,7 +191,7 @@ Then set `theme = "my-classic"` in `theme.toml`. A few Classic values, such as t
 shade of an ivory control, are fixed hex colors and do not follow `[palette]`. A theme
 that does not load is reported on stderr, and the panel keeps its current theme (Index at
 start-up). The style guide
-([§10](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.0.0/design/MIDGARD-STYLE-GUIDE.md#10-configuration)) describes the file format.
+([§10](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.1.0/design/MIDGARD-STYLE-GUIDE.md#10-configuration)) describes the file format.
 
 ## Modules
 
@@ -194,7 +201,7 @@ the question this should let you answer at a glance.
 
 | Module | Signal source | Notes |
 |---|---|---|
-| Mark | none (static glyph) | No signal source at all — its `Message` is an uninhabited enum. Which glyph draws comes from `panel.toml`'s `mark` knob. |
+| Mark | none (static glyph) | No signal source at all — its `Message` is an uninhabited enum. Which glyph draws comes from the `mark` setting. |
 | Clock | 1-minute-aligned timer | The one deliberate exception to "signal, not poll" — CLAUDE.md names it explicitly as the panel's slowest permitted tick. |
 | Media (`mpris`) | MPRIS, session D-Bus (`org.mpris.MediaPlayer2.*`) | Tracks however many players come and go; picks the most-recently-active playing (else paused) one. |
 | niri columns | niri IPC (`$NIRI_SOCKET`, event-stream) | Not D-Bus — newline-delimited JSON over a Unix socket. Renders nothing without niri. |
@@ -317,7 +324,7 @@ on the ground, not a whole pill flood). The clock is the ledger bar's only pill.
 follows the theme: square in Index, rounded in Classic.
 
 The full spec is the
-[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.0.0/design/MIDGARD-STYLE-GUIDE.md).
+[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.1.0/design/MIDGARD-STYLE-GUIDE.md).
 The link is pinned to the same tag as the `libmidgard` dependency: update it with every
 pin bump. CLAUDE.md holds this repo's binding rules and its overrides of the guide (iwd
 instead of NetworkManager; no notification popups or centre; no network-management UI).

@@ -2228,8 +2228,8 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "libmidgard"
-version = "2.0.0"
-source = "git+https://github.com/JorDunn/libmidgard?tag=libmidgard-v2.0.0#0cff10797ee1f88aec37713c37afc54141c60508"
+version = "2.1.0"
+source = "git+https://github.com/JorDunn/libmidgard?tag=libmidgard-v2.1.0#dddbf0526f78817211431509e39f4bc53c329c7b"
 dependencies = [
  "futures-core",
  "iced",
@@ -2487,9 +2487,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "midgard-config"
+version = "2.1.0"
+source = "git+https://github.com/JorDunn/libmidgard?tag=libmidgard-v2.1.0#dddbf0526f78817211431509e39f4bc53c329c7b"
+dependencies = [
+ "inotify",
+ "midgard-theme",
+ "serde",
+ "thiserror 2.0.19",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "midgard-theme"
-version = "2.0.0"
-source = "git+https://github.com/JorDunn/libmidgard?tag=libmidgard-v2.0.0#0cff10797ee1f88aec37713c37afc54141c60508"
+version = "2.1.0"
+source = "git+https://github.com/JorDunn/libmidgard?tag=libmidgard-v2.1.0#dddbf0526f78817211431509e39f4bc53c329c7b"
 dependencies = [
  "serde",
  "thiserror 2.0.19",
@@ -3766,10 +3779,10 @@ dependencies = [
  "iced",
  "iced_layershell",
  "iced_test",
- "inotify",
  "libc",
  "libmidgard",
  "libpulse-binding",
+ "midgard-config",
  "niri-ipc",
  "png 0.18.1",
  "serde",
