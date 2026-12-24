@@ -91,7 +91,7 @@
 //! - The bell ([`Icon::Bell`]) is a plain ivory `primary` glyph at
 //!   `sizes.icon_bar`, exactly like `battery`/`network`'s.
 //! - `NotificationCount > 0` puts the number beside it in
-//!   `palette.accent_light` — a small terracotta *accent*, the same "live
+//!   `interaction.accent_text` — a small terracotta *accent*, the same "live
 //!   state is an accent, never a flood" treatment `battery` gives charging.
 //!   At zero there is no text at all, so a quiet bar is a bell and nothing
 //!   else. The theme's `container::badge` (a solid terracotta pill) stays
@@ -101,9 +101,9 @@
 //!   glyph and the count to the `secondary` role. DND is a *quiet* state, not
 //!   an alarming one — no fourth color, no red.
 //! - `CentreOpen` draws the readout on the pressed fill
-//!   `saola_theme::style::button::bare` gives a trigger under the pointer, so
+//!   `midgard::style::button::bare` gives a trigger under the pointer, so
 //!   the bell looks held down for as long as the centre it opened is up. It
-//!   reuses that helper rather than adding an "open" style to saola-theme:
+//!   reuses that helper rather than adding an "open" style to libmidgard:
 //!   the treatment already exists, it is only being pinned to a state instead
 //!   of a pointer.
 //!
@@ -115,8 +115,8 @@ use iced::futures::stream::{self, StreamExt};
 use iced::futures::{SinkExt, Stream};
 use iced::widget::{container, row, text, Space};
 use iced::{Element, Subscription, Task};
-use saola_theme::convert::ColorExt;
-use saola_theme::{style, Surface, Theme};
+use midgard::convert::ColorExt;
+use midgard::{style, Chrome, Theme};
 use zbus::names::BusName;
 use zbus::Connection;
 
@@ -296,9 +296,9 @@ impl Notifications {
     /// zero-area widget; the region closes up around it).
     ///
     /// Every value here is a token: `sizes.icon_bar` for the glyph,
-    /// `typography.size.bar` for the count, `sizes.bar_icon_gap` between them
-    /// and as the pressed pill's horizontal inset, and the colors are the
-    /// `Surface::Ink` roles plus `palette.accent_light`. The one judgement
+    /// `typography.roles.bar.size` for the count, `sizes.bar_icon_gap` between
+    /// them and as the pressed pill's horizontal inset, and the colors are the
+    /// shell ground's text roles plus `interaction.accent_text`. The one judgement
     /// call is *which* role, and the module doc comment's design section
     /// records each one.
     ///
@@ -311,21 +311,24 @@ impl Notifications {
             return Space::new().into();
         }
 
-        let on_ink = theme.on(Surface::Ink);
+        let roles = theme.ground(Chrome::Shell).text;
 
         // DND quiets the whole readout — glyph and count both drop to the
         // `secondary` role — and swaps the glyph for the struck-through bell.
         // Otherwise the glyph rests at ivory `primary` and the count (if any)
         // takes the terracotta *accent*.
         let (glyph, count_color) = if self.dnd_active {
-            (Icon::BellOff, on_ink.secondary)
+            (Icon::BellOff, roles.secondary)
         } else {
-            (Icon::Bell, theme.palette.accent_light)
+            (
+                Icon::Bell,
+                theme.ground(Chrome::Shell).interaction.accent_text,
+            )
         };
         let glyph_color = if self.dnd_active {
-            on_ink.secondary
+            roles.secondary
         } else {
-            on_ink.primary
+            roles.primary
         };
 
         let mut readout = row![icons::icon(
@@ -342,7 +345,7 @@ impl Notifications {
         if self.count > 0 {
             readout = readout.push(
                 text(self.count.to_string())
-                    .size(theme.typography.size.bar)
+                    .size(theme.typography.roles.bar.size)
                     .color(count_color.into_iced()),
             );
         }
@@ -351,8 +354,8 @@ impl Notifications {
         // tray and agent triggers already wear on the bar; asking it for its
         // `Pressed` look and painting that behind the readout is what makes
         // "the centre is up" read as "this control is held down", with no new
-        // style in saola-theme and no new color anywhere. `bare`'s pressed
-        // fill is the surface's own `fill` role at `radii.pill` — a step up
+        // style in libmidgard and no new color anywhere. `bare`'s pressed
+        // fill is the surface's own `fill` role at `radius.control` — a step up
         // from the `fill_subtle` hover, still ivory, still not an accent.
         //
         // Teaching note (button style → container style): a `button`'s style
@@ -365,7 +368,7 @@ impl Notifications {
         // too, and `button` has no right-press hook — `main.rs` puts a
         // `mouse_area` around this instead (the same widget `modules::tray`
         // uses per item, for the same reason).
-        let bare = style::button::bare(theme, Surface::Ink);
+        let bare = style::button::bare(theme, Chrome::Shell);
         let centre_open = self.centre_open;
 
         container(readout)
@@ -715,7 +718,7 @@ mod tests {
         // Builds an `Element` without panicking — the same smoke-test shape
         // every view test in this crate uses, since iced cannot be asked what
         // it drew without a renderer.
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let _ = module.view(&theme);
     }
 
@@ -743,7 +746,7 @@ mod tests {
     /// state also builds without panicking.
     #[test]
     fn the_glyph_follows_effective_dnd_and_the_count_gates_on_being_non_zero() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
 
         for (module, expected_glyph, expects_count) in [
             (present(0, false, false, false), Icon::Bell, false),
@@ -768,7 +771,7 @@ mod tests {
     /// one — so it must render in both positions.
     #[test]
     fn an_open_centre_still_renders() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let _ = present(2, false, false, true).view(&theme);
         let _ = present(2, false, false, false).view(&theme);
     }

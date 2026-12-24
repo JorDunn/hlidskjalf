@@ -5,15 +5,15 @@
 # Not published to crates.io.
 publish = false
 # Pre-1.0, `feat:` bumps the minor (0.1 -> 0.2), not the patch — matches
-# saola-theme's versioning so a feature release reads the same across repos.
+# libmidgard's versioning so a feature release reads the same across repos.
 features_always_increment_minor = true
 # NOTE: release-plz's default version detection asks crates.io for the current
 # released version — for an unpublished crate that can never bump past the
-# first release (it concludes "already up-to-date" forever; see saola-theme
-# commit 957ee68 for the full failure). saola-theme fixed this with
+# first release (it concludes "already up-to-date" forever; see libmidgard
+# commit 957ee68 for the full failure). libmidgard fixed this with
 # `git_only = true`, but that mode runs `cargo package --workspace` at the
-# last tag, which fails here: this crate's saola-theme *git* dependency can't
-# be packaged while saola-theme is unpublished. Instead, the release-pr CI job
+# last tag, which fails here: this crate's libmidgard *git* dependency can't
+# be packaged while libmidgard is unpublished. Instead, the release-pr CI job
 # checks out the latest tag and passes it as `--registry-manifest-path`, which
 # gives release-plz its released baseline without ever running `cargo package`
 # (see .github/workflows/release-plz.yml).
@@ -23,7 +23,7 @@ semver_check = false
 git_release_enable = true
 # For a single-crate repo release-plz would default to plain `v{version}` tags;
 # pin the workspace-style name so tags read the same across the Saola repos
-# (saola-theme-v0.2.0, saola-panel-v0.1.0, …) — and the release-pr CI job's
+# (libmidgard-v2.0.0, saola-panel-v0.1.0, …) — and the release-pr CI job's
 # `git describe --match 'saola-panel-v*'` baseline lookup depends on it.
 git_tag_name = "{{ package }}-v{{ version }}"
 # One CHANGELOG.md per crate, in each crate's directory (release-plz default).

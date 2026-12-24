@@ -3,7 +3,7 @@
 //! (`crate::popover`) proved the open/close lifecycle with. Top to bottom:
 //! the power-profile selector, the battery and Wi-Fi readouts, the volume
 //! slider, and the media row, inset inside the popover's opaque ink
-//! (`saola_theme::style::container::popover`).
+//! (`midgard::style::container::popover`).
 //!
 //! Rendered directly by `main.rs::Panel::popover_view` rather than through
 //! `crate::popover::view` — this module needs to read `Power`/`Battery`/
@@ -34,7 +34,7 @@
 //!   are now ivory `button::rest` pills rather than `bare` labels (the same
 //!   "ivory when inactive" convention as the segments), and the media row
 //!   finally sits in its own recessed tile: the `container::tile` helper
-//!   saola-theme grew for the gap Stage 17 flagged ("inset, tile-ish
+//!   libmidgard grew for the gap Stage 17 flagged ("inset, tile-ish
 //!   radius" with no helper to express it).
 //!
 //! The other flagged gap is closed too: the popover's content padding is
@@ -47,7 +47,7 @@
 //! appears on the bar's volume readout — mute there is a *quiet* state, not
 //! a live one, per the one rule ("a level readout is not a control that is
 //! switched on"). This module's mute control is a different widget class,
-//! not a restyle of that readout: [`saola_theme::style::toggles::toggler`]
+//! not a restyle of that readout: [`midgard::style::toggles::toggler`]
 //! is Saola's generic switch, and the style guide states its own on/off
 //! convention independently of any specific module (§6 "Toggle / switch:
 //! ... on track = terracotta"). Reading "Mute: on" as a live, currently-in-
@@ -61,8 +61,8 @@
 
 use iced::widget::{button, column, container, row, slider, text, toggler};
 use iced::{Element, Fill};
-use saola_theme::convert::ColorExt;
-use saola_theme::{style, Chrome, Surface, Theme};
+use midgard::convert::ColorExt;
+use midgard::{style, Chrome, Theme};
 
 use crate::icons::{self, Icon};
 use crate::modules::battery::{self, Battery};
@@ -129,7 +129,7 @@ pub fn view<'a>(
         ]
         .spacing(theme.sizes.island_gap),
     )
-    .style(style::container::popover(theme))
+    .style(style::container::popover(theme, Chrome::Shell))
     .padding(theme.sizes.popover_padding)
     .width(Fill)
     .height(Fill)
@@ -142,8 +142,8 @@ pub fn view<'a>(
 fn quiet_row<'a>(theme: &Theme, label: &'static str, height: f32) -> Element<'a, crate::Message> {
     container(
         text(label)
-            .size(theme.typography.size.bar)
-            .color(theme.on_ink.secondary.into_iced()),
+            .size(theme.typography.roles.bar.size)
+            .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
     )
     .height(height)
     .align_y(iced::Center)
@@ -180,7 +180,7 @@ fn power_row<'a>(theme: &Theme, power: &Power) -> Element<'a, crate::Message> {
             // centres its own content — see that helper's teaching note),
             // plus `Fill`/`align_x` so the three labels share the track's
             // width equally.
-            super::centered(text(profile_label(profile)).size(theme.typography.size.bar))
+            super::centered(text(profile_label(profile)).size(theme.typography.roles.bar.size))
                 .width(Fill)
                 .align_x(iced::Center),
         )
@@ -193,17 +193,12 @@ fn power_row<'a>(theme: &Theme, power: &Power) -> Element<'a, crate::Message> {
         // `Chrome::Shell`: this popover is shell chrome (panel/popover), not
         // a control inside an app window, so `Chrome::Window`'s translucent
         // rest recipe never applies here.
-        .style(style::segmented::segment(
-            theme,
-            Surface::Ink,
-            Chrome::Shell,
-            is_selected,
-        ))
+        .style(style::segmented::segment(theme, Chrome::Shell, is_selected))
         .into()
     });
 
     container(row(segments).spacing(theme.sizes.pill_gap))
-        .style(style::segmented::track(theme, Surface::Ink))
+        .style(style::segmented::track(theme, Chrome::Shell))
         // The track's inset: enough for the segments' pill shape to read
         // against the track fill without inventing a new token — the same
         // "derive from an existing gap" move the bar's paddings make.
@@ -216,7 +211,7 @@ fn power_row<'a>(theme: &Theme, power: &Power) -> Element<'a, crate::Message> {
 /// The battery readout: glyph + percentage in primary ivory, then the time
 /// remaining and the current power draw `·`-separated in the quiet role
 /// ("85% · 2h 14m remaining · 9.5W", with "to full" while charging).
-/// Charging tints the glyph and percentage `accent_light`, exactly
+/// Charging tints the glyph and percentage `interaction.accent_text`, exactly
 /// mirroring the bar readout's one rule — the popover never invents a
 /// second battery treatment.
 fn battery_row<'a>(theme: &Theme, battery: &Battery) -> Element<'a, crate::Message> {
@@ -225,9 +220,9 @@ fn battery_row<'a>(theme: &Theme, battery: &Battery) -> Element<'a, crate::Messa
     }
 
     let color = if battery.charging() {
-        theme.palette.accent_light
+        theme.ground(Chrome::Shell).interaction.accent_text
     } else {
-        theme.on_ink.primary
+        theme.ground(Chrome::Shell).text.primary
     }
     .into_iced();
 
@@ -237,8 +232,8 @@ fn battery_row<'a>(theme: &Theme, battery: &Battery) -> Element<'a, crate::Messa
     // the percentage cell carries a different (primary/accent) color.
     let quiet = |label: String| {
         text(label)
-            .size(theme.typography.size.bar)
-            .color(theme.on_ink.secondary.into_iced())
+            .size(theme.typography.roles.bar.size)
+            .color(theme.ground(Chrome::Shell).text.secondary.into_iced())
     };
 
     let mut cells = row![
@@ -251,7 +246,7 @@ fn battery_row<'a>(theme: &Theme, battery: &Battery) -> Element<'a, crate::Messa
             color,
         ),
         text(format!("{:.0}%", battery.percentage().clamp(0.0, 100.0)))
-            .size(theme.typography.size.bar)
+            .size(theme.typography.roles.bar.size)
             .color(color),
     ]
     .spacing(theme.sizes.bar_icon_gap)
@@ -292,12 +287,12 @@ fn network_row<'a>(theme: &Theme, network: &Network) -> Element<'a, crate::Messa
 
     let (color, label, strength) = match network.ssid() {
         Some(ssid) => (
-            theme.on_ink.primary.into_iced(),
+            theme.ground(Chrome::Shell).text.primary.into_iced(),
             ssid.to_string(),
             network.strength_percent(),
         ),
         None => (
-            theme.on_ink.secondary.into_iced(),
+            theme.ground(Chrome::Shell).text.secondary.into_iced(),
             "offline".to_string(),
             None,
         ),
@@ -311,7 +306,9 @@ fn network_row<'a>(theme: &Theme, network: &Network) -> Element<'a, crate::Messa
             theme.sizes.icon_bar,
             color,
         ),
-        text(label).size(theme.typography.size.bar).color(color),
+        text(label)
+            .size(theme.typography.roles.bar.size)
+            .color(color),
     ]
     .spacing(theme.sizes.bar_icon_gap)
     .align_y(iced::Center);
@@ -321,8 +318,8 @@ fn network_row<'a>(theme: &Theme, network: &Network) -> Element<'a, crate::Messa
         // convention across the popover's readout rows.
         let quiet = |label: String| {
             text(label)
-                .size(theme.typography.size.bar)
-                .color(theme.on_ink.secondary.into_iced())
+                .size(theme.typography.roles.bar.size)
+                .color(theme.ground(Chrome::Shell).text.secondary.into_iced())
         };
         cells = cells
             .push(quiet("·".to_string()))
@@ -351,11 +348,20 @@ fn bluetooth_row<'a>(theme: &Theme, bt: &Bluetooth) -> Element<'a, crate::Messag
 
     let any_connected = !bt.devices().is_empty();
     let (color, label) = if !bt.powered() {
-        (theme.on_ink.secondary, "Bluetooth off".to_string())
+        (
+            theme.ground(Chrome::Shell).text.secondary,
+            "Bluetooth off".to_string(),
+        )
     } else if any_connected {
-        (theme.on_ink.primary, device_summary(bt.devices()))
+        (
+            theme.ground(Chrome::Shell).text.primary,
+            device_summary(bt.devices()),
+        )
     } else {
-        (theme.on_ink.secondary, "No devices connected".to_string())
+        (
+            theme.ground(Chrome::Shell).text.secondary,
+            "No devices connected".to_string(),
+        )
     };
     let color = color.into_iced();
 
@@ -366,7 +372,9 @@ fn bluetooth_row<'a>(theme: &Theme, bt: &Bluetooth) -> Element<'a, crate::Messag
                 theme.sizes.icon_bar,
                 color,
             ),
-            text(label).size(theme.typography.size.bar).color(color),
+            text(label)
+                .size(theme.typography.roles.bar.size)
+                .color(color),
         ]
         .spacing(theme.sizes.bar_icon_gap)
         .align_y(iced::Center),
@@ -389,17 +397,17 @@ fn brightness_row<'a>(theme: &Theme, brightness: &Brightness) -> Element<'a, cra
     }
 
     let percent = brightness.percent();
-    let color = theme.on_ink.primary.into_iced();
+    let color = theme.ground(Chrome::Shell).text.primary.into_iced();
 
     row![
         icons::icon(brightness_icon(percent), theme.sizes.icon_bar, color),
         slider(0.0..=100.0, percent as f32, |value| {
             crate::Message::Brightness(brightness::Message::SetBrightness(value.round() as u8))
         })
-        .style(style::slider::rest(theme, Surface::Ink))
+        .style(style::slider::rest(theme, Chrome::Shell))
         .width(Fill),
         text(format!("{percent}%"))
-            .size(theme.typography.size.bar)
+            .size(theme.typography.roles.bar.size)
             .color(color),
     ]
     .spacing(theme.sizes.pill_gap)
@@ -427,9 +435,9 @@ fn volume_row<'a>(theme: &Theme, volume: &Volume) -> Element<'a, crate::Message>
     let percent = volume.percent();
     let muted = volume.muted();
     let icon_color = if muted {
-        theme.on_ink.secondary
+        theme.ground(Chrome::Shell).text.secondary
     } else {
-        theme.on_ink.primary
+        theme.ground(Chrome::Shell).text.primary
     };
 
     row![
@@ -441,15 +449,15 @@ fn volume_row<'a>(theme: &Theme, volume: &Volume) -> Element<'a, crate::Message>
         slider(0.0..=100.0, percent as f32, |value| {
             crate::Message::Volume(volume::Message::SetVolume(value.round() as u32))
         })
-        .style(style::slider::rest(theme, Surface::Ink))
+        .style(style::slider::rest(theme, Chrome::Shell))
         .width(Fill),
         text(format!("{percent}%"))
-            .size(theme.typography.size.bar)
-            .color(theme.on_ink.primary.into_iced()),
+            .size(theme.typography.roles.bar.size)
+            .color(theme.ground(Chrome::Shell).text.primary.into_iced()),
         toggler(muted)
             .label("Mute")
             .on_toggle(|_| crate::Message::Volume(volume::Message::ToggleMute))
-            .style(style::toggles::toggler(theme, Surface::Ink)),
+            .style(style::toggles::toggler(theme, Chrome::Shell)),
     ]
     .spacing(theme.sizes.pill_gap)
     .align_y(iced::Center)
@@ -458,14 +466,14 @@ fn volume_row<'a>(theme: &Theme, volume: &Volume) -> Element<'a, crate::Message>
 }
 
 /// The media row, inside its recessed tile (`container::tile` — the
-/// "subtle fill on a shell surface" shape at `radii.tile`): transport
+/// "subtle fill on a shell surface" shape at `radius.tile`): transport
 /// buttons plus title/artist, or a quiet "nothing playing" placeholder.
 /// The tile is kept for the placeholder too, so the popover's shape
 /// doesn't jump when playback starts.
 fn media_row<'a>(theme: &Theme, media: &Media) -> Element<'a, crate::Message> {
     let tile = |content: Element<'a, crate::Message>| -> Element<'a, crate::Message> {
         container(content)
-            .style(style::container::tile(theme, Surface::Ink))
+            .style(style::container::tile(theme, Chrome::Shell))
             .padding(theme.sizes.pill_gap)
             .width(Fill)
             .into()
@@ -475,8 +483,8 @@ fn media_row<'a>(theme: &Theme, media: &Media) -> Element<'a, crate::Message> {
         return tile(
             container(
                 text("Nothing playing")
-                    .size(theme.typography.size.bar)
-                    .color(theme.on_ink.secondary.into_iced()),
+                    .size(theme.typography.roles.bar.size)
+                    .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
             )
             .height(theme.sizes.list_row * 1.6)
             .align_y(iced::Center)
@@ -493,15 +501,14 @@ fn media_row<'a>(theme: &Theme, media: &Media) -> Element<'a, crate::Message> {
     // button treatment — is built fresh per call because its returned
     // closure has no `Clone` impl and `button::style` takes it by value
     // (the same reasoning `toggle_grid` documented before this revision).
-    // The glyph is tinted ink: an ivory pill is a tiny paper surface, so
-    // its content uses the on-paper roles, matching the label color
-    // `button::rest` itself would set for text.
-    let icon_color: iced::Color = theme.palette.ink.into_iced();
+    // The glyph takes `control.rest_text`, the label color `button::rest`
+    // itself sets for text (an `Svg`'s tint can't ride a button style).
+    let icon_color: iced::Color = theme.ground(Chrome::Shell).control.rest_text.into_iced();
     let transport = move |icon: Icon, on_press: crate::Message| -> Element<'a, crate::Message> {
         button(icons::icon(icon, theme.sizes.icon_bar, icon_color))
             // `Chrome::Shell`: the popover is shell chrome, never a control
             // inside an app window, so `Chrome::Window` never applies here.
-            .style(style::button::rest(theme, Surface::Ink, Chrome::Shell))
+            .style(style::button::rest(theme, Chrome::Shell))
             .padding(theme.sizes.pill_gap)
             .on_press(on_press)
             .into()
@@ -523,11 +530,11 @@ fn media_row<'a>(theme: &Theme, media: &Media) -> Element<'a, crate::Message> {
             ),
             column![
                 text(now_playing.title().to_string())
-                    .size(theme.typography.size.bar)
-                    .color(theme.on_ink.primary.into_iced()),
+                    .size(theme.typography.roles.bar.size)
+                    .color(theme.ground(Chrome::Shell).text.primary.into_iced()),
                 text(now_playing.artist().to_string())
-                    .size(theme.typography.size.bar)
-                    .color(theme.on_ink.secondary.into_iced()),
+                    .size(theme.typography.roles.bar.size)
+                    .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
             ]
             .width(Fill),
         ]
@@ -600,13 +607,13 @@ mod tests {
 
     #[test]
     fn height_is_positive_and_derived_from_tokens() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         assert!(height(&theme) > 0.0);
     }
 
     #[test]
     fn view_renders_without_panicking_with_no_live_state() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let _: Element<'_, crate::Message> = view(
             &theme,
             &Power::default(),

@@ -46,11 +46,11 @@
 //! bar** — no pill, no fill, no text. Three states, three glyphs:
 //!
 //! - adapter present but powered off → `bluetooth-off`, quiet
-//!   (`on_ink.secondary`),
+//!   (`text.secondary`),
 //! - powered, nothing connected → `bluetooth`, also quiet: an idle radio is
 //!   a resting state, not news,
 //! - at least one device connected → `bluetooth-connected` in full-emphasis
-//!   ivory (`on_ink.primary`).
+//!   ivory (`text.primary`).
 //!
 //! **Never terracotta.** "Headphones are connected" is the resting,
 //! expected condition of a laptop in exactly the way "connected to HomeNet"
@@ -68,8 +68,8 @@ use iced::futures::stream::{self, StreamExt};
 use iced::futures::{SinkExt, Stream};
 use iced::widget::Space;
 use iced::{Element, Subscription};
-use saola_theme::convert::ColorExt;
-use saola_theme::Theme;
+use midgard::convert::ColorExt;
+use midgard::{Chrome, Theme};
 use zbus::fdo::{ManagedObjects, ObjectManagerProxy};
 use zbus::zvariant::OwnedValue;
 use zbus::{Connection, MatchRule, MessageStream};
@@ -210,9 +210,9 @@ impl Bluetooth {
         // role — not a custom gray, and never the accent (see the module
         // doc comment on why "connected" is not a terracotta state).
         let color = if any_connected {
-            theme.on_ink.primary
+            theme.ground(Chrome::Shell).text.primary
         } else {
-            theme.on_ink.secondary
+            theme.ground(Chrome::Shell).text.secondary
         }
         .into_iced();
 

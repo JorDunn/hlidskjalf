@@ -548,7 +548,7 @@ async fn run_session(socket_path: &OsStr, sender: &mut mpsc::Sender<Message>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use saola_theme::style::container::DashState;
+    use midgard::style::container::DashState;
 
     /// Parses one JSON line exactly as the worker does.
     ///

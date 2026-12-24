@@ -19,13 +19,13 @@
 //! # The mapping from [`MenuNode`] to widgets
 //!
 //! - **A row** (`MenuItemKind::Standard`) is a `button` at `sizes.list_row`
-//!   height, styled by [`row_style`] below — not one of `saola_theme::
+//!   height, styled by [`row_style`] below — not one of `midgard::
 //!   style::button`'s four variants, because none of them is "quiet at rest,
 //!   terracotta on hover" (see that function's doc comment for why a new one
-//!   was built rather than reused, and the flagged `saola-theme` gap it
+//!   was built rather than reused, and the flagged `libmidgard` gap it
 //!   leaves).
 //! - **A separator** (`MenuItemKind::Separator`) is `iced::widget::rule::
-//!   horizontal`, styled with `saola_theme::style::rule::rest` — the theme's
+//!   horizontal`, styled with `midgard::style::rule::rest` — the theme's
 //!   one rule style, unchanged.
 //! - **A toggle mark** (`toggle_type != ToggleType::None`) is a leading
 //!   glyph: terracotta when `toggle_state == On` (the one rule's "on/
@@ -38,13 +38,13 @@
 //!   since dbusmenu's toggle state is the *application's* to decide
 //!   (`Event("clicked")` goes out, and the row's mark only changes once a
 //!   `LayoutUpdated`/`ItemsPropertiesUpdated`-triggered re-read comes back
-//!   with a new `toggle-state`). What *is* carried over from `saola_theme::
+//!   with a new `toggle-state`). What *is* carried over from `midgard::
 //!   style::toggles` is the color convention those widgets themselves
 //!   follow (off = quiet, on = terracotta) — the glyph just paints it
 //!   without a second interactive widget underneath the row.
 //! - **Disabled** (`!enabled`) rows get no `.on_press` at all, so iced
 //!   reports `button::Status::Disabled` on its own and [`row_style`] reads
-//!   `on_ink.disabled` for it — the same "honest, unprompted disabled"
+//!   `text.disabled` for it — the same "honest, unprompted disabled"
 //!   pattern `quick_settings::toggle_grid` already uses.
 //! - **A submenu row** (`has_submenu`) gets a trailing arrow glyph and, when
 //!   expanded, its children render nested directly beneath it, indented by
@@ -95,15 +95,15 @@
 //! Adding real icons later is a Stage 8-style asset addition, not a
 //! rendering change here.
 //!
-//! # Flagged: no dedicated `saola-theme` tokens for this popover
+//! # Flagged: no dedicated `libmidgard` tokens for this popover
 //!
 //! - **The row hover/press style** ([`row_style`]) is built by hand from the
 //!   same tokens `style::button::bare`/`active` read
-//!   (`palette.accent`/`palette.paper`/`on_ink.primary`/`on_ink.disabled`),
-//!   because neither of those two helpers is "quiet at rest, terracotta on
+//!   (`interaction.active`/`interaction.on_active`/`text.primary`/
+//!   `text.disabled`), because neither of those two helpers is "quiet at rest, terracotta on
 //!   hover only" — `bare` never turns terracotta, `active` is terracotta at
 //!   rest. Per CLAUDE.md ("if a needed style doesn't exist, add it to
-//!   saola-theme — don't restyle locally") this is a candidate for
+//!   libmidgard — don't restyle locally") this is a candidate for
 //!   promotion (`style::button::selectable`, say) rather than a permanent
 //!   local fixture — flagged, not promoted, since this is its only
 //!   consumer today.
@@ -146,8 +146,8 @@ use iced::futures::{SinkExt, Stream};
 use iced::widget::button::Status as ButtonStatus;
 use iced::widget::{button, column, container, row, rule, scrollable, text};
 use iced::{Background, Border, Color, Element, Fill, Subscription};
-use saola_theme::convert::ColorExt;
-use saola_theme::{style, Surface, Theme};
+use midgard::convert::ColorExt;
+use midgard::{style, Chrome, Theme};
 use zbus::Connection;
 
 use crate::modules::tray::menu::{self, Menu, MenuItemKind, MenuNode, ToggleState, ToggleType};
@@ -397,12 +397,12 @@ pub fn view<'a>(theme: &Theme, state: &'a TrayMenuState) -> Element<'a, crate::M
         .width(Fill)
         .height(Fill)
         .spacing(theme.sizes.pill_gap / 2.0)
-        .style(style::scrollable::rest(theme, Surface::Ink))
+        .style(style::scrollable::rest(theme, Chrome::Shell))
         .into(),
         None => container(
             text("Loading…")
-                .size(theme.typography.size.bar)
-                .color(theme.on_ink.secondary.into_iced()),
+                .size(theme.typography.roles.bar.size)
+                .color(theme.ground(Chrome::Shell).text.secondary.into_iced()),
         )
         .height(theme.sizes.list_row)
         .align_y(iced::Center)
@@ -410,7 +410,7 @@ pub fn view<'a>(theme: &Theme, state: &'a TrayMenuState) -> Element<'a, crate::M
     };
 
     container(content)
-        .style(style::container::popover(theme))
+        .style(style::container::popover(theme, Chrome::Shell))
         // Asymmetric on purpose (2026-08-01): `popover_padding` (the
         // dedicated content-padding token, same as `quick_settings`) on
         // three sides, but only `pill_gap` on the right, so the
@@ -500,7 +500,7 @@ fn rows_view<'a>(
 /// full width — `style::rule::rest` is the theme's one rule style, applied
 /// unchanged.
 fn separator<'a>(theme: &Theme) -> Element<'a, crate::Message> {
-    container(rule::horizontal(1.0).style(style::rule::rest(theme, Surface::Ink)))
+    container(rule::horizontal(1.0).style(style::rule::rest(theme, Chrome::Shell)))
         .padding(iced::padding::vertical(theme.sizes.island_gap / 2.0))
         .width(Fill)
         .into()
@@ -510,7 +510,7 @@ fn separator<'a>(theme: &Theme) -> Element<'a, crate::Message> {
 /// label, and an optional trailing submenu arrow, wrapped in a `button`
 /// styled by [`row_style`].
 fn row_view<'a>(theme: &Theme, node: &'a MenuNode, expanded: bool) -> Element<'a, crate::Message> {
-    let text_size = theme.typography.size.bar;
+    let text_size = theme.typography.roles.bar.size;
     let gap = theme.sizes.bar_icon_gap;
 
     let mut children: Vec<Element<'a, crate::Message>> = Vec::new();
@@ -526,31 +526,23 @@ fn row_view<'a>(theme: &Theme, node: &'a MenuNode, expanded: bool) -> Element<'a
             ""
         };
         let color = if on {
-            theme.palette.accent
+            theme.ground(Chrome::Shell).interaction.active
         } else {
-            theme.on_ink.secondary
+            theme.ground(Chrome::Shell).text.secondary
         };
         children.push(text(glyph).size(text_size).color(color.into_iced()).into());
     }
 
-    let label_color = if node.enabled {
-        theme.on_ink.primary
-    } else {
-        theme.on_ink.disabled
-    };
-    children.push(
-        text(node.label.clone())
-            .size(text_size)
-            .color(label_color.into_iced())
-            .width(Fill)
-            .into(),
-    );
+    // The label and the arrow set no color of their own, so they inherit the
+    // one `row_style` picks for the button's status. A fixed color would
+    // vanish under the pointer in a theme whose active fill *is* its text
+    // color, as Index's is.
+    children.push(text(node.label.clone()).size(text_size).width(Fill).into());
 
     if node.has_submenu {
         children.push(
             text(if expanded { "⌄" } else { "›" })
                 .size(text_size)
-                .color(theme.on_ink.secondary.into_iced())
                 .into(),
         );
     }
@@ -587,12 +579,12 @@ fn row_view<'a>(theme: &Theme, node: &'a MenuNode, expanded: bool) -> Element<'a
 /// the same fact `quick_settings::toggle_grid` already leans on), so the
 /// `enabled` parameter only has to pick the *resting* label color.
 ///
-/// Not one of `saola_theme::style::button`'s four variants: `bare` never
+/// Not one of `midgard::style::button`'s four variants: `bare` never
 /// turns terracotta on hover, and `active` is terracotta *at rest* (an
 /// always-on state, not a transient one), so neither expresses "quiet
 /// until hovered". Built directly from the same token fields those helpers
-/// read (`palette.accent`, `palette.paper`, `on_ink.primary`/`.disabled`) —
-/// per CLAUDE.md, this is a flagged `saola-theme` candidate
+/// read (`interaction.active`/`.on_active`, `text.primary`/`.disabled`) —
+/// per CLAUDE.md, this is a flagged `libmidgard` candidate
 /// (`style::button::selectable`, say), not a permanent local fixture; see
 /// the module doc comment's flagged-gaps section.
 ///
@@ -602,13 +594,17 @@ fn row_view<'a>(theme: &Theme, node: &'a MenuNode, expanded: bool) -> Element<'a
 /// impl, and `button::style` takes it by value, so a single instance
 /// couldn't be reused across a list of rows anyway.
 fn row_style(theme: &Theme, enabled: bool) -> impl Fn(&iced::Theme, ButtonStatus) -> button::Style {
-    let radius = theme.radii.selection;
-    let accent = theme.palette.accent.into_iced();
-    let on_accent = theme.palette.paper.into_iced();
+    let radius = theme.geometry.radius.selection;
+    let accent = theme.ground(Chrome::Shell).interaction.active.into_iced();
+    let on_accent = theme
+        .ground(Chrome::Shell)
+        .interaction
+        .on_active
+        .into_iced();
     let rest_color = if enabled {
-        theme.on_ink.primary.into_iced()
+        theme.ground(Chrome::Shell).text.primary.into_iced()
     } else {
-        theme.on_ink.disabled.into_iced()
+        theme.ground(Chrome::Shell).text.disabled.into_iced()
     };
 
     move |_, status| {
@@ -690,6 +686,24 @@ fn stream_for(item_id: &String) -> impl Stream<Item = crate::Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use midgard::theme::Mode;
+
+    /// The row under the pointer reads in every theme: its label (which
+    /// inherits this style's text color) is never the color of its fill.
+    #[test]
+    fn a_hovered_rows_label_differs_from_its_fill_in_every_theme() {
+        for theme in [
+            Theme::index(Mode::Light),
+            Theme::index(Mode::Dark),
+            Theme::classic(Mode::Light),
+            Theme::classic(Mode::Dark),
+        ] {
+            let style = row_style(&theme, true)(&iced::Theme::Dark, ButtonStatus::Hovered);
+            let fill = style.background.expect("a hovered row is filled");
+            assert_ne!(fill, Background::Color(style.text_color), "{}", theme.name);
+        }
+    }
+
     use crate::modules::tray::menu::MenuNode;
 
     fn node(id: i32) -> MenuNode {
@@ -714,20 +728,20 @@ mod tests {
 
     #[test]
     fn height_is_positive_and_derived_from_tokens() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         assert!(height(&theme) > 0.0);
     }
 
     #[test]
     fn view_renders_without_panicking_with_no_menu_yet() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let state = TrayMenuState::opening("dummy".to_string());
         let _: Element<'_, crate::Message> = view(&theme, &state);
     }
 
     #[test]
     fn view_renders_without_panicking_with_a_real_tree() {
-        let theme = Theme::saola();
+        let theme = Theme::default();
         let mut state = TrayMenuState::opening("dummy".to_string());
         state.set_menu(Some(Menu {
             revision: 0,

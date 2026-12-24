@@ -17,18 +17,18 @@
 //! level, and the exact percentage plus time remaining show only in the
 //! quick-settings popover. A resting readout is information, not a control
 //! that is switched on, so it gets no fill and no accent: a plain ivory
-//! (`on_ink.primary`) glyph.
+//! (`text.primary`) glyph.
 //!
 //! Terracotta is reserved for the *live* state — here, **charging** — and even
 //! then it is a small accent, not a flood: the glyph takes
-//! `palette.accent_light`, and nothing behind it changes. That restraint is
+//! `interaction.accent_text`, and nothing behind it changes. That restraint is
 //! the style guide's "at most one terracotta element per surface" rule; a
 //! solid terracotta pill would spend the bar's entire accent budget on a
 //! battery. No third treatment, no green/red battery colors.
 //!
-//! (`accent_light` rather than raw `accent`: #C67139 on ink fails contrast —
-//! style guide §1's accent ramp exists precisely so accent-colored *text and
-//! strokes* on the ink surface have a legible token to reach for.)
+//! (`interaction.accent_text` rather than `interaction.active`: the first is the
+//! role for accent-colored *text and strokes*, legible on the bar in every
+//! theme; the second is for fills.)
 //!
 //! If no battery is present — or UPower isn't on the bus at all — the module
 //! renders nothing and the panel carries on.
@@ -38,8 +38,8 @@ use iced::futures::stream::{self, StreamExt};
 use iced::futures::{SinkExt, Stream};
 use iced::widget::Space;
 use iced::{Element, Subscription};
-use saola_theme::convert::ColorExt;
-use saola_theme::Theme;
+use midgard::convert::ColorExt;
+use midgard::{Chrome, Theme};
 use zbus::Connection;
 
 use crate::icons::{self, Icon};
@@ -253,9 +253,9 @@ impl Battery {
         // the bolt glyph, so the state reads at a glance even for a reader
         // who can't tell the accent hue apart.
         let color = if self.charging {
-            theme.palette.accent_light
+            theme.ground(Chrome::Shell).interaction.accent_text
         } else {
-            theme.on_ink.primary
+            theme.ground(Chrome::Shell).text.primary
         }
         .into_iced();
 

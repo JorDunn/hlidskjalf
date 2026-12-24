@@ -163,7 +163,7 @@
 //! border, or any text elsewhere.
 //!
 //! The two "still running" states breathe — their fill alpha animates between
-//! `motion.breathe_min_opacity` and 1.0 over `motion.breathe` ms (see
+//! `motion.breathe.floor` and 1.0 over `motion.breathe` ms (see
 //! [`breath_at`]) — and the three settled states are steady. That split is
 //! itself information: **movement on the bar always means work in progress.**
 //! See [`breathes`] for the predicate and [`Antigravity::subscription`] for
@@ -200,9 +200,9 @@ use iced::futures::{SinkExt, Stream};
 use iced::time::Instant;
 use iced::widget::{container, row, Space};
 use iced::{Element, Subscription};
-use saola_theme::convert::ColorExt;
-use saola_theme::style::container::SessionStatus;
-use saola_theme::{style, Theme};
+use midgard::convert::ColorExt;
+use midgard::style::container::SessionStatus;
+use midgard::{style, Chrome, Theme};
 use zbus::{Connection, MatchRule, MessageStream};
 
 use crate::icons::{self, Icon};
@@ -278,8 +278,8 @@ const TOKENS_MEMBER: &str = "TokensChanged";
 /// How often the breathing animation is redrawn while it is running.
 ///
 /// A **frame budget, not a design token** — which is why it lives here as a
-/// named constant rather than in saola-theme (the theme owns the breath's
-/// *duration* and *depth*, `motion.breathe` and `motion.breathe_min_opacity`;
+/// named constant rather than in libmidgard (the theme owns the breath's
+/// *duration* and *depth*, `motion.breathe` and `motion.breathe.floor`;
 /// how finely the panel samples that curve is the panel's business). 100 ms
 /// is roughly a twenty-fourth of the 2400 ms cycle, which is far more than
 /// enough for a 16 px dot fading between two alphas: the eye reads the *rate*
@@ -289,7 +289,7 @@ const BREATH_TICK: Duration = Duration::from_millis(100);
 /// One tracked conversation: the id the emitter reports it under, and its
 /// last known state.
 ///
-/// [`SessionStatus`] is saola-theme's own enum ([`style::container::
+/// [`SessionStatus`] is libmidgard's own enum ([`style::container::
 /// status_dot`] takes it), deliberately reused rather than mirrored locally —
 /// exactly as `claude.rs` and `columns.rs` reuse the theme's enums. The theme
 /// is the authority on what states a semaphore dot can be in, and a parallel
@@ -557,7 +557,7 @@ pub struct Antigravity {
     /// How long the current breathing run has been going, as of the last
     /// tick. Turned into an opacity at render time by [`phase_of`] +
     /// [`breath_at`] — those need `motion.breathe` and
-    /// `motion.breathe_min_opacity`, and the theme is only in hand inside
+    /// `motion.breathe.floor`, and the theme is only in hand inside
     /// [`Antigravity::view`].
     breath_elapsed: Duration,
 }
@@ -652,7 +652,7 @@ impl Antigravity {
     /// The leading brand mark ([`Icon::Antigravity`], named directly: unlike
     /// `modules::claude` there is no icon knob to switch on, because
     /// Antigravity has exactly one mark) is a bare ivory bar icon, exactly
-    /// like `network`/`battery`'s glyphs: `icon_bar`-sized, `on_ink.primary`,
+    /// like `network`/`battery`'s glyphs: `icon_bar`-sized, `text.primary`,
     /// steady — it never breathes and never takes a status color; the dots
     /// alone carry state. It is what makes the row read as *agy's* dots now
     /// that the module sits in its own group beside Claude Code's, and it is
@@ -662,7 +662,7 @@ impl Antigravity {
     /// Built exactly like `columns.rs`'s dash strip, deliberately: a
     /// `container` draws its background across its own bounds, so the dot *is*
     /// the container and the zero-area `Space` is just the child it needs to
-    /// have. `sizes.dash_height` square plus `status_dot`'s `radii.pill`
+    /// have. `sizes.dash_height` square plus `status_dot`'s `radius.indicator`
     /// closes it into a circle, and the row is spaced with the same
     /// `sizes.dash_gap` the minimap uses. Every value is a token; the only
     /// number this module contributes is the breath opacity, which is an
@@ -679,8 +679,8 @@ impl Antigravity {
         // Computed once for the whole row, not per dot: every breathing
         // conversation shares one phase, so the row pulses together rather
         // than shimmering out of step.
-        let phase = phase_of(self.breath_elapsed, theme.motion.breathe);
-        let breath = breath_at(phase, theme.motion.breathe_min_opacity);
+        let phase = phase_of(self.breath_elapsed, theme.motion.breathe.period);
+        let breath = breath_at(phase, theme.motion.breathe.floor);
 
         let dots = self.sessions.entries.iter().map(|session| {
             let opacity = if breathes(session.status) {
@@ -691,7 +691,12 @@ impl Antigravity {
             container(Space::new())
                 .width(theme.sizes.dash_height)
                 .height(theme.sizes.dash_height)
-                .style(style::container::status_dot(theme, session.status, opacity))
+                .style(style::container::status_dot(
+                    theme,
+                    Chrome::Shell,
+                    session.status,
+                    opacity,
+                ))
                 .into()
         });
 
@@ -704,7 +709,7 @@ impl Antigravity {
             icons::icon(
                 Icon::Antigravity,
                 theme.sizes.icon_bar,
-                theme.on_ink.primary.into_iced(),
+                theme.ground(Chrome::Shell).text.primary.into_iced(),
             ),
             row(dots)
                 .spacing(theme.sizes.dash_gap)
@@ -766,7 +771,7 @@ impl Antigravity {
 /// progress (see the module doc comment).
 ///
 /// A free function rather than a method because [`SessionStatus`] is
-/// saola-theme's type, not this crate's: Rust's orphan rule means only the
+/// libmidgard's type, not this crate's: Rust's orphan rule means only the
 /// defining crate may add inherent impls to it. Exhaustive `match` (no `_`
 /// arm) on purpose — a sixth status added to the theme becomes a compile
 /// error here, which is the only place that would otherwise silently guess.

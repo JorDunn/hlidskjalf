@@ -1,5 +1,5 @@
 //! SVG icon infrastructure: Lucide icons at stroke-width 2.75
-//! (`saola_theme::tokens::Sizes::icon_stroke`), embedded at compile time and
+//! (`midgard::theme::Sizes::icon_stroke`), embedded at compile time and
 //! tinted at *view* time from theme colors.
 //!
 //! The style guide (§4 Geometry) requires every icon in the shell to be a
@@ -34,9 +34,10 @@
 //! the same icon in two different tints (e.g. ivory at rest vs. terracotta
 //! live) rasterizes and caches each tint independently rather than fighting
 //! over one cached bitmap. Concretely: call sites never set a color inside
-//! an SVG file — they always pass a `theme.on(Surface)....` role (or
-//! `theme.palette.accent`), converted with `saola_theme::convert::ColorExt::
-//! into_iced`, as this module's `color` argument.
+//! an SVG file — they always pass a role of the theme's shell ground
+//! (`theme.ground(Chrome::Shell)`, say `.text.primary` or
+//! `.interaction.active`), converted with
+//! `midgard::convert::ColorExt::into_iced`, as this module's `color` argument.
 
 use iced::widget::svg::{Handle, Style};
 use iced::widget::{svg, Svg};
@@ -192,9 +193,9 @@ impl Icon {
 /// `size` is a theme size token, in logical pixels — e.g.
 /// `theme.sizes.icon_bar` (15.0) for the panel bar, `theme.sizes.icon_bare`
 /// for a bare-icon menu — never a literal number (CLAUDE.md: zero hardcoded
-/// sizes). `color` is likewise always a theme role — a `theme.on(Surface)
-/// .primary`/`.secondary`/etc, or `theme.palette.accent` for the terracotta
-/// "live" treatment — converted to `iced::Color` with `saola_theme::convert
+/// sizes). `color` is likewise always a role of the theme's shell ground —
+/// `text.primary`/`.secondary`/etc, or `interaction.active` for the
+/// "live" treatment — converted to `iced::Color` with `midgard::convert
 /// ::ColorExt::into_iced` before it reaches this function.
 ///
 /// See the module doc comment for exactly how `color` ends up as the pixels
@@ -308,7 +309,7 @@ mod tests {
 
     /// Binding constraint (CLAUDE.md, PLAN.md Stage 8): every embedded
     /// *stroke-based* asset must have `stroke-width="2.75"` baked in at
-    /// authoring time — it has to match `saola_tokens::Sizes::icon_stroke`
+    /// authoring time — it has to match `midgard_theme::Sizes::icon_stroke`
     /// (2.75) at every size the icon is ever drawn at, and nothing at the
     /// call site enforces that, so this test is what actually guards the
     /// invariant. The [`SOLID`] assets have no stroke at all and are

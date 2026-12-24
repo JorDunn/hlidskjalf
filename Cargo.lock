@@ -2153,6 +2153,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
+name = "libmidgard"
+version = "2.0.0"
+source = "git+https://github.com/JorDunn/libmidgard?tag=libmidgard-v2.0.0#0cff10797ee1f88aec37713c37afc54141c60508"
+dependencies = [
+ "futures-core",
+ "iced",
+ "inotify",
+ "midgard-theme",
+ "tokio",
+ "unicode-width 0.2.2",
+ "zbus",
+]
+
+[[package]]
 name = "libpulse-binding"
 version = "2.30.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2396,6 +2410,16 @@ dependencies = [
  "log",
  "objc",
  "paste",
+]
+
+[[package]]
+name = "midgard-theme"
+version = "2.0.0"
+source = "git+https://github.com/JorDunn/libmidgard?tag=libmidgard-v2.0.0#0cff10797ee1f88aec37713c37afc54141c60508"
+dependencies = [
+ "serde",
+ "thiserror 2.0.19",
+ "toml",
 ]
 
 [[package]]
@@ -3669,35 +3693,15 @@ dependencies = [
  "iced_layershell",
  "inotify",
  "libc",
+ "libmidgard",
  "libpulse-binding",
  "niri-ipc",
- "saola-theme",
  "serde",
  "serde_json",
  "tokio",
  "toml",
  "udev",
  "zbus",
-]
-
-[[package]]
-name = "saola-theme"
-version = "0.15.0"
-source = "git+https://github.com/JorDunn/saola-theme?tag=saola-theme-v0.15.0#3f75eb47957ea253af6eb95d8ea5d2bb4b2ad61c"
-dependencies = [
- "iced",
- "saola-tokens",
- "unicode-width 0.2.2",
-]
-
-[[package]]
-name = "saola-tokens"
-version = "0.9.0"
-source = "git+https://github.com/JorDunn/saola-theme?tag=saola-theme-v0.15.0#3f75eb47957ea253af6eb95d8ea5d2bb4b2ad61c"
-dependencies = [
- "serde",
- "thiserror 2.0.19",
- "toml",
 ]
 
 [[package]]
