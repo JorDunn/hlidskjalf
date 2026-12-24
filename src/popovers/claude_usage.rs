@@ -303,11 +303,13 @@ fn is_stale(usage: &Usage, now_epoch: i64) -> bool {
 }
 
 /// One window's gauge line: the window's name quietly on the left, the
-/// theme's progress bar filling the middle (terracotta on the ink track —
-/// `style::progress::bar`, the existing primitive), and the percentage
+/// theme's progress bar filling the middle (`interaction.active` on
+/// `fill.track` — `style::progress::bar`, the existing primitive), and the
+/// percentage
 /// with its absolute reset time on the right. The bar's girth is
-/// `dash_height` — the same 16 px vocabulary as the dots above it, closed
-/// into a pill by the style's own `radius.control`.
+/// `dash_height` — the same 16 px vocabulary as the dots above it, its ends
+/// shaped by the theme's `radius.control` (round in Classic, square in
+/// Index).
 fn gauge_row<'a>(
     theme: &Theme,
     label: &'static str,

@@ -17,9 +17,9 @@ The bell sits in the right region, in its own group. It is not inside
 the status cluster, and not inside a pill. It shows one glyph, plus,
 some of the time, one number:
 
-- **Glyph**: [`Icon::Bell`], plain ivory, at rest.
+- **Glyph**: [`Icon::Bell`], plain `text.primary`, at rest.
 - **Count**: while `NotificationCount` is above zero, the count shows
-  next to the bell, in terracotta (`accent_light`). At zero, no number
+  next to the bell, in `interaction.accent_text`. At zero, no number
   shows at all. A quiet bar shows a bell, and nothing else.
 - **Do Not Disturb**: while `DndActive` is true, the glyph swaps to
   [`Icon::BellOff`]. Both the glyph and the count (if any) drop to the

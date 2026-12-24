@@ -1,6 +1,6 @@
 //! The tray-menu popover's content — [`crate::popover::PopoverKind::
 //! TrayMenu`]'s real body, rendering Stage 20's [`Menu`]/[`MenuNode`] model
-//! (`crate::modules::tray::menu`) inside the ink shell `crate::popover`
+//! (`crate::modules::tray::menu`) inside the popover surface `crate::popover`
 //! proved the open/close lifecycle with.
 //!
 //! Same split as `crate::popovers::quick_settings`: the lifecycle manager
@@ -19,32 +19,25 @@
 //! # The mapping from [`MenuNode`] to widgets
 //!
 //! - **A row** (`MenuItemKind::Standard`) is a `button` at `sizes.list_row`
-//!   height, styled by [`row_style`] below — not one of `midgard::
-//!   style::button`'s four variants, because none of them is "quiet at rest,
-//!   terracotta on hover" (see that function's doc comment for why a new one
-//!   was built rather than reused, and the flagged `libmidgard` gap it
-//!   leaves).
+//!   height, in `midgard::style::button::menu_row`: no fill at rest, the
+//!   theme's selection fill and its text color under the pointer.
 //! - **A separator** (`MenuItemKind::Separator`) is `iced::widget::rule::
 //!   horizontal`, styled with `midgard::style::rule::rest` — the theme's
 //!   one rule style, unchanged.
 //! - **A toggle mark** (`toggle_type != ToggleType::None`) is a leading
-//!   glyph: terracotta when `toggle_state == On` (the one rule's "on/
-//!   selected/live" case, at element scale — a glyph, never a whole-row
-//!   flood, per CLAUDE.md's bar-scale rule applied here to list rows), quiet
-//!   otherwise. **No Lucide asset** — see "Flagged: no check/chevron
-//!   icons" below. **Not a real `checkbox`/`toggler` widget**, deliberately:
-//!   those widgets own their own click (`on_toggle`) and would fight the
-//!   *row's* `on_press` for the same click — and would be lying anyway,
-//!   since dbusmenu's toggle state is the *application's* to decide
-//!   (`Event("clicked")` goes out, and the row's mark only changes once a
-//!   `LayoutUpdated`/`ItemsPropertiesUpdated`-triggered re-read comes back
-//!   with a new `toggle-state`). What *is* carried over from `midgard::
-//!   style::toggles` is the color convention those widgets themselves
-//!   follow (off = quiet, on = terracotta) — the glyph just paints it
-//!   without a second interactive widget underneath the row.
+//!   glyph, drawn only when `toggle_state == On`. It sets no color of its
+//!   own: like the label, it takes the color `menu_row` picks for the row,
+//!   so it stays readable on the selection fill in every theme. **No Lucide
+//!   asset** — see "Flagged: no check/chevron icons" below. **Not a real
+//!   `checkbox`/`toggler` widget**, deliberately: those widgets own their own
+//!   click (`on_toggle`) and would fight the *row's* `on_press` for the same
+//!   click — and would be lying anyway, since dbusmenu's toggle state is the
+//!   *application's* to decide (`Event("clicked")` goes out, and the row's
+//!   mark only changes once a `LayoutUpdated`/`ItemsPropertiesUpdated`-
+//!   triggered re-read comes back with a new `toggle-state`).
 //! - **Disabled** (`!enabled`) rows get no `.on_press` at all, so iced
-//!   reports `button::Status::Disabled` on its own and [`row_style`] reads
-//!   `text.disabled` for it — the same "honest, unprompted disabled"
+//!   reports `button::Status::Disabled` on its own and `menu_row` draws the
+//!   theme's disabled text for it — the same "honest, unprompted disabled"
 //!   pattern `quick_settings::toggle_grid` already uses.
 //! - **A submenu row** (`has_submenu`) gets a trailing arrow glyph and, when
 //!   expanded, its children render nested directly beneath it, indented by

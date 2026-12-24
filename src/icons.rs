@@ -45,7 +45,7 @@ use iced::widget::{svg, Svg};
 use iced::Color;
 
 /// One embedded icon asset. Each variant is one 24×24 Lucide SVG (or, for
-/// the two `Mark*` variants, the Saola mark from style guide §8) living
+/// the two `Mark*` variants, the Saola mark from style guide §9) living
 /// under `assets/icons/`.
 ///
 /// Adding an icon: drop the `.svg` file in `assets/icons/` with
@@ -129,7 +129,7 @@ pub enum Icon {
     /// `mark = "builtin:horns"`.
     MarkHorns,
     /// The alternative mark: a broken ring with a dot at the break, style
-    /// guide §8. Chosen by `mark = "builtin:notch"` in `panel.toml`: the config
+    /// guide §9. Chosen by `mark = "builtin:notch"` in `panel.toml`: the config
     /// stage delivered on Stage 8's promise, so `crate::config` parses that
     /// string into `MarkSource::BuiltinNotch` and `mark.rs` renders this
     /// variant for it. The default mark is not here: it is libmidgard's
@@ -250,8 +250,8 @@ mod tests {
     ];
 
     /// Every embedded asset that still uses a stroke at all — i.e. `ALL`
-    /// minus the [`SOLID`] pair. Style guide §4: "No filled icons except
-    /// play/next/record/stop, which are solid." Stage 9 (the media module)
+    /// minus the [`SOLID`] pair. Style guide §8: "No filled icons except
+    /// play, next, record and stop." Stage 9 (the media module)
     /// resolved the fill-style flag Stage 8 left open by solidifying `Play`:
     /// a filled triangle has no stroke to speak of, so it's exempted from
     /// the stroke-width invariant below rather than pretending it still has

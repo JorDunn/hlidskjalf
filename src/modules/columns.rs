@@ -1,7 +1,7 @@
 //! The niri columns minimap — the spec's signature module.
 //!
 //! niri is a **scrollable strip**, not a grid, so there is no workspace grid
-//! to draw and no taskbar to fill. The style guide (§7, "niri specifics")
+//! to draw and no taskbar to fill. The style guide (§9, "niri")
 //! asks instead for a live minimap of the current strip: one dash per column
 //! of the focused workspace, the focused column widened, columns beyond the
 //! minimap's budget shown as stubs at each end. That is the whole module.

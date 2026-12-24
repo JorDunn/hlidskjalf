@@ -314,7 +314,7 @@ impl ClaudeIcon {
 
 /// What the focused-window-title module does with a title longer than its
 /// character limit (style guide §7's two modes; the motion of the second is
-/// specced exactly in §5).
+/// specced exactly in §6).
 ///
 /// A closed two-value set, like `style`/`edge`/`claude-icon` — so an
 /// unrecognized value warns and falls back to the default, per the module
@@ -326,7 +326,7 @@ pub enum TitleOverflow {
     /// behavior.
     #[default]
     Truncate,
-    /// `overflow = "marquee"` — the opt-in ping-pong sweep (style guide §5:
+    /// `overflow = "marquee"` — the opt-in ping-pong sweep (style guide §6:
     /// 2s dwell, 24px/s linear, 2s dwell, back).
     ///
     /// The one knob in `panel.toml` that starts an animation, which is why
@@ -347,8 +347,8 @@ impl TitleOverflow {
     }
 }
 
-/// The default `max-chars`, straight from the style guide (§7: "Titles cap at
-/// a configurable **character limit** (default `50`)").
+/// The default `max-chars`, straight from the style guide (§7: "Titles stop at
+/// a configurable number of characters (default 50)").
 pub const DEFAULT_TITLE_MAX_CHARS: usize = 50;
 
 /// The `[window-title]` table — the focused-window title's two knobs,

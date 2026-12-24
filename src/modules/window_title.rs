@@ -29,7 +29,7 @@
 //! reason about under a proportional face. The default overflow mode
 //! [`truncate`](crate::config::TitleOverflow::Truncate)s with a single `…`;
 //! the second mode, `marquee`, is the style guide's opt-in ping-pong sweep
-//! (§5): dwell 2 s at the head, sweep left at 24 px/s until the tail is
+//! (§6): dwell 2 s at the head, sweep left at 24 px/s until the tail is
 //! fully visible, dwell 2 s, sweep back, repeat. Translation only — no fade,
 //! no scale, no colour change, and the text never wraps.
 //!
@@ -341,7 +341,7 @@ impl WindowTitle {
         let color = theme.ground(Chrome::Shell).text.secondary.into_iced();
 
         // The one branch: an overflowing title in `marquee` mode sweeps
-        // (style guide §5), and *everything else* — every truncate-mode
+        // (style guide §6), and *everything else* — every truncate-mode
         // title, and a marquee-mode title that fits — renders through the
         // stock `text` widget exactly as it always has. `truncate` is a no-op
         // on a title within its budget, so the fits case needs no second
@@ -375,8 +375,7 @@ impl WindowTitle {
     /// **Teaching note (the panel's second sanctioned loop).** CLAUDE.md's
     /// rule is that every module maps to a signal, never a poll, with the
     /// Claude Code breath as the one sanctioned exception. The style guide
-    /// (§5) sanctions this one as the second — "the shell's second sanctioned
-    /// loop after the session status breath" — and it is held to exactly the
+    /// (§6) lists this one too, as an opt-in — and it is held to exactly the
     /// same boundary as the first (see `modules::claude::ClaudeCode::
     /// subscription` for the full argument):
     ///
@@ -462,7 +461,7 @@ fn truncate(title: &str, max_chars: usize) -> String {
 }
 
 /// Where the ping-pong is, as of `elapsed` into the run — the whole state
-/// machine of style guide §5, and a pure function of two numbers.
+/// machine of style guide §6, and a pure function of two numbers.
 ///
 /// `overflow_px` is how far the text has to travel: the measured width of the
 /// full title minus the width of the window it is being shown through. Zero
@@ -472,7 +471,7 @@ fn truncate(title: &str, max_chars: usize) -> String {
 /// rather than needing a special case at the call site.
 ///
 /// The cycle is `dwell + sweep + dwell + sweep`, where `sweep = overflow_px /
-/// speed` — `speed` is [`Sweep::speed`] (style guide §5's `24px/s`
+/// speed` — `speed` is [`Sweep::speed`] (style guide §6's `24px/s`
 /// default), a *rate*, not a duration, so a longer title takes proportionally
 /// longer to cross. `dwell` is [`Sweep::dwell`], converted to a
 /// `Duration` by the caller ([`Sweep::of`]) since both ends
@@ -520,7 +519,7 @@ fn phase_at(elapsed: Duration, overflow_px: f32, dwell: Duration, speed: f32) ->
 ///
 /// This is the only number [`Marquee::draw`] takes from the animation, and
 /// the only thing the state machine is *for*: the sweep is a translation and
-/// nothing else (style guide §5 — no fade, no scale, no colour change).
+/// nothing else (style guide §6 — no fade, no scale, no colour change).
 fn offset_at(elapsed: Duration, overflow_px: f32, dwell: Duration, speed: f32) -> f32 {
     match phase_at(elapsed, overflow_px, dwell, speed) {
         Phase::DwellHead => 0.0,
@@ -530,7 +529,7 @@ fn offset_at(elapsed: Duration, overflow_px: f32, dwell: Duration, speed: f32) -
     }
 }
 
-/// One step of the §5 ping-pong. `progress` runs `0.0..1.0` across a sweep
+/// One step of the §6 ping-pong. `progress` runs `0.0..1.0` across a sweep
 /// (never reaching 1.0 — that instant is the next phase's start), which is
 /// what lets [`offset_at`] be a plain interpolation.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -554,8 +553,8 @@ enum Phase {
 /// translate between them. Under a proportional face there is no single
 /// pixel width for "50 characters" — `WWWWW` and `iiiii` differ by a factor
 /// of three — so any translation is an approximation, which the style guide
-/// says outright of the cap itself (§7: "measured in characters, not pixels
-/// — approximate under a proportional face"). Taking the average from the
+/// says outright of the cap itself (§7: "The limit counts
+/// characters, not pixels"). Taking the average from the
 /// title actually on screen keeps the approximation *self-consistent*: the
 /// window is exactly `max_chars/chars` of the full width, so it is narrower
 /// than the title if and only if the title is longer than the budget — which
@@ -578,7 +577,7 @@ fn window_width(full_width: f32, chars: usize, max_chars: usize) -> f32 {
 /// laid out in full and drawn translated.
 ///
 /// Teaching note (why a custom widget rather than composing stock ones):
-/// §5's sweep is specified in pixels per second, so the animation needs the
+/// §6's sweep is specified in pixels per second, so the animation needs the
 /// title's width in pixels — and text has a width only once a renderer has
 /// shaped it with a real font. iced exposes that measurement to widgets and
 /// nowhere else: [`Plain`] is the same paragraph cache the stock `text`
@@ -694,7 +693,7 @@ where
     ///
     /// `clip_bounds` is the mechanism the renderer already uses for scrolled
     /// and overflowing text, so the tail (and, mid-sweep, the head) is simply
-    /// not rasterized outside the window — no fade at the edges, which §5
+    /// not rasterized outside the window — no fade at the edges, which §6
     /// forbids anyway.
     fn draw(
         &self,
@@ -953,7 +952,7 @@ mod tests {
 
     // -- the state machine -------------------------------------------------
 
-    /// 48 px of travel is exactly 2 s of sweep at the §5 rate
+    /// 48 px of travel is exactly 2 s of sweep at the §6 rate
     /// ([`Sweep::speed`], 24 px/s in the stock theme), which makes
     /// every boundary in the cycle a whole second: dwell 0–2, sweep 2–4,
     /// dwell 4–6, sweep back 6–8.
@@ -1043,7 +1042,7 @@ mod tests {
 
         // Sampled at the real frame rate across two full cycles: the text is
         // never pulled past either end, and each sweep advances by the same
-        // distance every frame (linear, per §5 — no easing anywhere).
+        // distance every frame (linear, per §6 — no easing anywhere).
         let mut previous = 0.0f32;
         let mut elapsed = Duration::ZERO;
         while elapsed < at(16.0) {
@@ -1093,7 +1092,7 @@ mod tests {
     fn truncate_mode_never_animates() {
         // The default mode has no loop at all, however long the title: this
         // is what keeps a stock Saola desktop at exactly one animation
-        // (CLAUDE.md; style guide §5).
+        // (CLAUDE.md; style guide §6).
         let module = showing(TitleOverflow::Truncate, 5, "a title far past the limit");
         assert!(module.overflows());
         assert!(module.marquee().is_none());
