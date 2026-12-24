@@ -761,10 +761,12 @@ fn argb_network_to_rgba(width: i32, height: i32, data: &[u8]) -> Option<Vec<u8>>
     }
 
     let mut rgba = Vec::with_capacity(data.len());
-    for pixel in data.chunks_exact(4) {
-        // pixel[0..4] is [A, R, G, B] (network byte order); iced wants
-        // [R, G, B, A].
-        rgba.extend_from_slice(&[pixel[1], pixel[2], pixel[3], pixel[0]]);
+    // `as_chunks` splits the slice into `[u8; 4]` arrays, so the pattern can
+    // name all four bytes. Its second value is the leftover tail, which the
+    // length check above guarantees is empty.
+    for &[a, r, g, b] in data.as_chunks::<4>().0 {
+        // Network byte order is [A, R, G, B]; iced wants [R, G, B, A].
+        rgba.extend_from_slice(&[r, g, b, a]);
     }
     Some(rgba)
 }
