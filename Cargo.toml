@@ -15,14 +15,14 @@ license = "MIT OR Apache-2.0"
 # reports every later change of theme file, theme selection or system light or
 # dark mode. It also turns on iced's `tokio` feature, which the panel already
 # uses.
-libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
+libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.3.0", version = "2.3.0", features = ["live"] }
 # The settings file all Midgard apps share, `~/.config/midgard/config.toml`:
 # finding it, reading the `[panel]` table out of it, and (feature `watch`)
 # following it while the panel runs. Same repo and **always the same tag** as
 # the line above: with two different tags, cargo builds `midgard-theme` twice.
 # The `state` feature stays off; it compiles SQLite, and the panel keeps no
 # history.
-midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["watch"] }
+midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.3.0", version = "2.3.0", features = ["watch"] }
 iced_layershell = "0.19"
 # `svg` pulls in `resvg` (via `iced_tiny_skia`) for rasterizing the Lucide
 # icon assets embedded in `src/icons.rs` — see that module for the tinting

@@ -8,7 +8,7 @@ consumer of the design-system crate [libmidgard](https://github.com/JorDunn/libm
 iced_layershell 0.19.x + zbus 5.
 
 The design source of truth is the
-[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.1.0/design/MIDGARD-STYLE-GUIDE.md)
+[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.3.0/design/MIDGARD-STYLE-GUIDE.md)
 — geometry, components, surfaces, motion, and the panel config sketch all come from it.
 The link is pinned to the same tag as the dependency: **update it with every pin bump.**
 One rule of this repo overrides the guide: Wi-Fi is iwd, not the NetworkManager the guide
@@ -31,9 +31,11 @@ Single binary crate. `src/main.rs` owns the `Panel` state, the single flat `Mess
 enum, update/view, and the layer-shell setup (anchor top|left|right, height
 `sizes.panel_bar`, exclusive zone; `--bottom` flips the anchor). Each bar module lives in
 `src/modules/<name>.rs` and exposes: a state struct, `view(&Theme) -> Element`, and
-`subscription() -> Subscription<Message>`. Layout is ledger-style: one padded row,
-left / center (clock) / right (status pills) — keep this outer layout swappable so the
-Islands style (floating pill clusters) can be added later as a mode.
+`subscription() -> Subscription<Message>`. The two agent modules (`claude`, `antigravity`)
+only listen; `modules/agents.rs` draws the sessions of both in one AI island. Layout is
+ledger-style: one padded row, left / center (clock) / right (status pills) — keep
+this outer layout swappable so the Islands style (floating pill clusters) can be added
+later as a mode.
 
 D-Bus modules (battery = UPower, Wi-Fi = iwd, media = MPRIS, tray = SNI, Claude Code =
 `io.nodetwo.Midgard.ClaudeCode1` signals, Antigravity =
@@ -46,10 +48,9 @@ thread pushing snapshots through an unbounded channel
 shared bridge in `modules/niri.rs`, which feeds both the columns minimap and the
 window-title module with independent dedupes. **Every module maps to a signal, never a
 poll** — nothing in the panel ticks faster than the clock. Two sanctioned exceptions,
-both gated subscriptions rather than standing timers: the session-status semaphore's
-dots breathe while a `working`/`subagent` dot is on screen (decided 2026-07-31 for the
-Claude Code module and inherited unchanged by the Antigravity module on 2026-08-14 — one
-exception, now fed by two modules' subscriptions, not two exceptions), and the
+both gated subscriptions rather than standing timers: the AI island's
+session icons breathe while a `working`/`subagent` session is on screen (decided
+2026-07-31; one timer in `modules/agents.rs` for the sessions of both agents), and the
 window-title module's opt-in marquee (style guide §6, 2026-08-01) ticks only while
 marquee mode is configured *and* an overflowing title is actually showing — a stock
 config never runs it. A module whose service is absent (no battery, no iwd, no pulse, no
@@ -82,9 +83,9 @@ island), and popover infrastructure (one open at a time) with quick settings.
   no green/red status colors. The one scoped exception (decided 2026-07-31, worded to
   cover a second agent on 2026-08-14): the five session-status semaphore colors from
   libmidgard (style guide §3, "The session semaphore"), used *only* by the Claude Code and
-  Antigravity modules' per-session status dots — never by any control or fill. Widening
-  the exception to a second agent did not reopen it: it is still exactly one readout type,
-  five hues, now fed by two modules instead of one. The rule stands everywhere else.
+  Antigravity modules' per-session status dots. The five status colors may also tint an
+  agent's brand icon or fill its session tile, in the panel's AI island only. They're still
+  never used on controls, buttons, rows or borders. The rule stands everywhere else.
 - On the bar, that rule applies at the *element* scale, not the pill scale (concept 4b):
   status modules are bare `text.primary` icon + text directly on the
   ground; `interaction.active` marks live states as a small accent (glyph, dot,
@@ -111,7 +112,7 @@ island), and popover infrastructure (one open at a time) with quick settings.
 
 - The `libmidgard` dependency (imported as `midgard`, with the `live` feature) and the
   `midgard-config` dependency (with the `watch` feature) are pinned to **one** release tag
-  (currently `tag = "libmidgard-v2.1.0"`, with a matching `version`). With two tags, cargo
+  (currently `tag = "libmidgard-v2.3.0"`, with a matching `version`). With two tags, cargo
   builds `midgard-theme` twice; `cargo tree -d` shows it.
   Bumping it is a deliberate, reviewed change — never switch to `branch = "main"`. Every
   bump also updates the style guide link in `CLAUDE.md`, `README.md` and `AGENTS.md`.

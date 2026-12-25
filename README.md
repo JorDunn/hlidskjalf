@@ -14,7 +14,7 @@ module lists and compose the same per-module views — see
 [theme](#themes).
 
 <!-- screenshot: ledger style — one floating bar at the top edge, mark+media left,
-     clock+niri-column-dashes centered, volume/network/battery/claude/antigravity/tray
+     clock+niri-column-dashes centered, AI island/tray/volume/network/battery
      right, wallpaper visible only outside the bar -->
 
 <!-- screenshot: islands style — separate clusters over wallpaper, same module content as
@@ -149,7 +149,8 @@ Keys of `[panel]`: `style` (`"ledger"` / `"islands"`), `edge` (`"top"` / `"botto
 `center` / `right` module-list arrays, `mark`
 (`"builtin:mannaz"` (default) / `"builtin:mannaz-plain"` / `"builtin:horns"` /
 `"builtin:notch"` / `"file:<path>"` / `"none"`), `launcher`,
-`claude-icon`, and a `[panel.window-title]` table (`max-chars`, `overflow`):
+`claude-icon`, `ai-style` (`"tint"` (default) / `"badge"` / `"tile"`), and a
+`[panel.window-title]` table (`max-chars`, `overflow`):
 
 ```toml
 [panel]
@@ -168,6 +169,7 @@ right  = ["mpris", "volume", "network", "bluetooth", "battery", "claude", "antig
 mark = "builtin:mannaz"
 launcher = "fuzzel"
 claude-icon = "anthropic"
+ai-style = "tint"
 
 [panel.window-title]
 max-chars = 50
@@ -176,6 +178,29 @@ overflow = "truncate"
 
 See [`examples/config.toml`](examples/config.toml) for the full key set and every default
 value.
+
+### The AI island
+
+The panel shows your Claude Code and Antigravity sessions in one island, or in one group
+in ledger style. Each open session is one icon: first the Claude Code sessions, then the
+Antigravity ones, each in the order they started to report. Without sessions there is no
+island. Sessions that are working, or have subagents at work, fade in and out together.
+
+`ai-style` sets how an icon shows what its session is doing:
+
+| `ai-style` | Look |
+|---|---|
+| `"tint"` (default) | The icon in the status color |
+| `"badge"` | A plain icon with a small status dot on its corner |
+| `"tile"` | The icon on a square filled with the status color |
+
+The names `claude` and `antigravity` in the module lists choose which agents appear. The
+island takes the place of the first of the two; in the right region it always comes first.
+`claude-icon` picks the icon of the Claude Code sessions.
+
+Click anywhere on the island to open one popover: the Claude Code sessions and limits, then
+the Antigravity ones. Each row says the status in words. An agent that is not in the module
+lists is left out. A long list scrolls.
 
 ### Space around the panel
 
@@ -245,7 +270,7 @@ Then set `theme = "my-classic"` in `theme.toml`. A few Classic values, such as t
 shade of an ivory control, are fixed hex colors and do not follow `[palette]`. A theme
 that does not load is reported on stderr, and the panel keeps its current theme (Index at
 start-up). The style guide
-([§10](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.1.0/design/MIDGARD-STYLE-GUIDE.md#10-configuration)) describes the file format.
+([§10](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.3.0/design/MIDGARD-STYLE-GUIDE.md#10-configuration)) describes the file format.
 
 ## Modules
 
@@ -262,8 +287,8 @@ the question this should let you answer at a glance.
 | Volume | PulseAudio client protocol over `pipewire-pulse`, via `libpulse-binding` | The one **thread bridge** in this codebase — a dedicated OS thread owns libpulse's C mainloop; every other D-Bus module is an async task. |
 | Network (Wi-Fi) | iwd, system D-Bus (`net.connman.iwd`) | Jordan runs iwd, not NetworkManager — this panel never speaks NetworkManager, overriding the style guide's own NetworkManager mention. |
 | Battery | UPower, system D-Bus (`org.freedesktop.UPower`) | Hidden on a machine with no battery. |
-| Claude Code | custom broadcast signal, session D-Bus (`io.nodetwo.Midgard.ClaudeCode1`) | No service to poll — a hook script fires one signal and exits. See [Claude Code integration](#claude-code-integration) below. |
-| Antigravity (`agy`) | custom broadcast signal, session D-Bus (`io.nodetwo.Midgard.Antigravity1`) | Same shape as Claude Code, fed by both hooks and agy's own statusline. See [Antigravity integration](#antigravity-integration) below. |
+| Claude Code (in the AI island) | custom broadcast signal, session D-Bus (`io.nodetwo.Midgard.ClaudeCode1`) | No service to poll — a hook script fires one signal and exits. See [Claude Code integration](#claude-code-integration) below. |
+| Antigravity (`agy`, in the AI island) | custom broadcast signal, session D-Bus (`io.nodetwo.Midgard.Antigravity1`) | Same shape as Claude Code, fed by both hooks and agy's own statusline. See [Antigravity integration](#antigravity-integration) below. |
 | Tray (SNI) | StatusNotifierItem/Watcher, session D-Bus (`org.kde.StatusNotifierWatcher`) | The panel **serves** the watcher if nothing else on the session does, rather than only consuming one — the first module to own a bus name. |
 | Notifications | `io.nodetwo.Midgard.Notifications1` properties, session D-Bus | Bell glyph plus count; the notification centre and popups are `saola-notifications`' own surfaces, not this panel's. See [Notifications integration](#notifications-integration) below and [`contrib/notifications/README.md`](contrib/notifications/README.md). |
 
@@ -273,70 +298,58 @@ bar modules' own state (`Volume`, `Media`, the tray registry) directly; see
 
 ## Claude Code integration
 
-The Claude Code pill (right region, immediately left of the Antigravity pill) tracks
-Claude Code sessions via a small broadcast-signal protocol, not by watching Claude
+The [AI island](#the-ai-island) tracks Claude Code sessions via a small broadcast-signal protocol, not by watching Claude
 Code's own process or files:
 
 - **Bus**: session bus · **path** `/io/nodetwo/Midgard/ClaudeCode1` · **interface**
-  `io.nodetwo.Midgard.ClaudeCode1` · **signal**
-  `StatusChanged(session_id: s, status: s)`, where
-  `status` ∈ `working | attention | idle | ended`.
+  `io.nodetwo.Midgard.ClaudeCode1`, with two signals:
+  - `StatusChanged(session_id: s, status: s, transcript_path: s)`, where `status` ∈
+    `working | subagent | subagent-done | attention | done | idle | ended`. The popover
+    reads the token totals from the transcript file, once each time it opens.
+  - `UsageChanged(five_hour_pct: d, five_hour_resets_at: t, seven_day_pct: d,
+    seven_day_resets_at: t)`: the account's rate limits, for the popover.
 - **Update the scripts and the panel at the same time.** These are broadcast signals: if
-  the two use different bus names, the pill stays empty and neither side reports an
+  the two use different bus names, the island stays empty and neither side reports an
   error. Hooks that run the scripts straight from a checkout change as soon as the
   checkout is updated, before the new panel is installed.
-- [`contrib/claude-code/emit.sh`](contrib/claude-code/emit.sh) is the hook-side emitter:
+- [`contrib/claude-code/emit.sh`](contrib/claude-code/emit.sh) is the hook-side emitter
+  of `StatusChanged`:
   a `busctl --user emit` one-liner that reads the session id from
   `$CLAUDE_CODE_SESSION_ID` (falling back to the hook's stdin JSON) and exits. It never
   fails loudly — every error path exits 0 quietly, since a missing status update is far
   less disruptive than a hook that errors mid-session.
+- [`contrib/claude-code/statusline.sh`](contrib/claude-code/statusline.sh) sends
+  `UsageChanged`. It runs as Claude Code's status line command, the only place that gets
+  the rate-limit numbers.
 
-**Manual setup step (Jordan's, not automated by this repo):** merge
+**Manual setup step (Jordan's, not automated by this repo):** merge the `"hooks"` and
+`"statusLine"` keys of
 [`contrib/claude-code/settings.hooks.json.example`](contrib/claude-code/settings.hooks.json.example)
-into the `"hooks"` key of `~/.claude/settings.json`:
+into `~/.claude/settings.json`. The hooks send these statuses:
 
-```json
-{
-  "hooks": {
-    "UserPromptSubmit": [
-      { "matcher": "", "hooks": [
-        { "type": "command", "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh working" }
-      ] }
-    ],
-    "Notification": [
-      { "matcher": "", "hooks": [
-        { "type": "command", "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh attention" }
-      ] }
-    ],
-    "Stop": [
-      { "matcher": "", "hooks": [
-        { "type": "command", "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh idle" }
-      ] }
-    ],
-    "SessionEnd": [
-      { "matcher": "", "hooks": [
-        { "type": "command", "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh ended" }
-      ] }
-    ]
-  }
-}
-```
+| Hook | `emit.sh` argument | In the popover |
+|---|---|---|
+| `SessionStart` | `idle` | idle |
+| `UserPromptSubmit` | `working` | working |
+| `SubagentStart` | `subagent` | subagents |
+| `SubagentStop` | `subagent-done` | back to working, if it said subagents; otherwise no change |
+| `Stop` | `done` | done |
+| `StopFailure`, `Notification` | `attention` | needs attention |
+| `SessionEnd` | `ended` | the session goes away |
 
-Mapping: `UserPromptSubmit → working`, `Notification → attention`, `Stop → idle`,
-`SessionEnd → ended`. The command paths assume a checkout at
-`~/Developer/hlidskjalf` — put your own checkout's path there. A checkout cloned before the
-rename is usually still `~/Developer/saola-panel`, and hooks that point there keep
-working. After
-merging, run a real Claude Code session in any other project and watch the pill: it
-should show nothing while idle-only, `working` during generation, and `input?` on a
+The command paths assume a checkout at `~/Developer/hlidskjalf` — put your own checkout's
+path there. A checkout cloned before the rename is usually still
+`~/Developer/saola-panel`, and hooks that point there keep working. After merging, run a
+real Claude Code session in any other project and watch the island: its icon should
+appear, fade in and out during generation, and turn to the attention color on a
 permission prompt.
 
 ## Antigravity integration
 
-The Antigravity pill (immediately right of the Claude Code one) tracks `agy` — Google's
-Antigravity CLI — sessions over the same broadcast-signal pattern, on its own interface
+The [AI island](#the-ai-island) also tracks `agy` — Google's Antigravity CLI — sessions,
+after the Claude Code ones, over the same broadcast-signal pattern, on its own interface
 (`io.nodetwo.Midgard.Antigravity1`) so the two agents' sessions can never collide in one
-fold. It is a full copy of the Claude Code module, not a shared core —
+fold. Its listener is a full copy of the Claude Code one, not a shared core —
 [`contrib/antigravity/`](contrib/antigravity) and its own
 [README](contrib/antigravity/README.md) are the source of truth for the wire schema and
 every install detail; this section only points at the two manual steps.
@@ -351,14 +364,14 @@ every install detail; this section only points at the two manual steps.
    of Jordan's existing oh-my-posh statusline in the `statusLine` key of
    `~/.gemini/antigravity-cli/settings.json` — see
    [`settings.json.example`](contrib/antigravity/settings.json.example) for the exact
-   merge. This is also what feeds the usage popover's quota gauges and the
+   merge. This is also what feeds the popover's quota gauges and the
    `agent_state`-driven status updates between hook events; hooks alone still get you
-   working/done/attention dots on their own.
+   the working/done/attention statuses on their own.
 
-The Antigravity usage popover additionally shows a per-session **context-window fill
-gauge and token counts** that the Claude Code popover doesn't have — agy's statusline
-hands those numbers over directly, so the panel never needs the transcript read Claude
-Code's popover does.
+The Antigravity part of the popover additionally shows a per-session **context-window fill
+gauge** that the Claude Code part doesn't have — agy's statusline hands those numbers and
+the token counts over directly, so the panel never needs the transcript read the Claude
+Code part does.
 
 ## Notifications integration
 
@@ -386,7 +399,7 @@ on the ground, not a whole pill flood). The clock is the ledger bar's only pill.
 follows the theme: square in Index, rounded in Classic.
 
 The full spec is the
-[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.1.0/design/MIDGARD-STYLE-GUIDE.md).
+[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.3.0/design/MIDGARD-STYLE-GUIDE.md).
 The link is pinned to the same tag as the `libmidgard` dependency: update it with every
 pin bump. CLAUDE.md holds this repo's binding rules and its overrides of the guide (iwd
 instead of NetworkManager; no notification popups or centre; no network-management UI).
@@ -429,7 +442,7 @@ bugs:
   a panel restart.
 - **Antigravity has no session-end event at all, so this is the normal case, not an edge
   case.** agy's five hook events don't include anything equivalent to `SessionEnd` — no
-  agy configuration can emit `ended` today — so Antigravity dots routinely linger until
+  agy configuration can emit `ended` today — so Antigravity icons routinely linger until
   the panel restarts, more visibly than the Claude Code quirk above. Accepted, not fixed
   (Jordan, 2026-08-14): the fix is the same TTL sweep, and it needs the same forbidden
   timer. See `contrib/antigravity/README.md`'s "Known limitation" section and

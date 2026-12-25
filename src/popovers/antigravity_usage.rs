@@ -1,6 +1,6 @@
-//! The Antigravity usage popover's content — [`crate::popover::PopoverKind::
-//! AntigravityUsage`]'s real body: one row per tracked `agy` conversation
-//! (the same row, in the same order, as the bar's status dots), each
+//! The Antigravity section of the AI island's popover (`popovers::agent_usage`
+//! puts the sections together): one row per tracked `agy` conversation (in the
+//! same order as the icons on the bar), each
 //! showing the session's dot, a shortened id, its status, a context-window
 //! fill gauge and its token counters — and, below a separator, the
 //! account's two quota gauges when a fresh `UsageChanged` snapshot is in
@@ -11,7 +11,7 @@
 //!
 //! # Where the token numbers come from (the addition, and the subtraction)
 //!
-//! Claude Code's popover sums `message.usage` out of each session's
+//! Claude Code's section sums `message.usage` out of each session's
 //! transcript **file**. This one never opens a file, because agy's
 //! transcripts have nothing to sum: stage 23's recon
 //! (`.claude/handoffs/handoff_stage_23.md`) read a real `transcript.jsonl`
@@ -25,14 +25,14 @@
 //! payload columns are opaque protobuf blobs with no token columns either.
 //! So `claude_usage.rs`'s `fold_transcript`, `TranscriptUsage`, and
 //! `read_usage`'s file-reading machinery are still not copied here — that
-//! is the subtraction, and it is why this popover needs no fetch task (see
+//! is the subtraction, and it is why this section needs no fetch task (see
 //! the next section).
 //!
 //! The numbers themselves arrive **by signal instead**: agy's statusline
 //! payload carries a `context_window` block, so
 //! `contrib/antigravity/statusline.sh` broadcasts `TokensChanged` and
 //! [`crate::modules::antigravity`] folds it onto the session entry. What
-//! reaches [`view`] is therefore already-parsed state, not a file read that
+//! reaches [`section`] is therefore already-parsed state, not a file read that
 //! has to be scheduled.
 //!
 //! That block carries something Claude Code's transcripts don't — the
@@ -40,7 +40,7 @@
 //! `input + output` against `context_size`, the same
 //! `midgard::style::progress::bar` the quota gauges below it use, so
 //! "how full is this conversation" reads at a glance in the same visual
-//! language as "how much quota is left". **The Claude Code popover has no
+//! language as "how much quota is left". **The Claude Code section has no
 //! equivalent**; this is the one readout where agy is better instrumented.
 //!
 //! A session with no `TokensChanged` yet (statusline not chained, or not
@@ -53,13 +53,13 @@
 //!
 //! `claude_usage.rs` needs a `ClaudeUsageState` (loading flag + results) and
 //! a one-shot `Task` because its numbers come from a file read that has to
-//! happen off the click. This popover's rows are just
+//! happen off the click. This section's rows are just
 //! [`crate::modules::antigravity::Antigravity::usage_targets`] — data
 //! already sitting in the module's state, folded there by every
 //! `StatusChanged` signal as it arrives. Reading it is a synchronous method
 //! call, not I/O, so there is no fetch to kick off, nothing that can land
 //! late, and therefore no popover-local state to reset on open/close or
-//! stray-answer to guard against. [`view`] takes `&Antigravity` directly and
+//! stray-answer to guard against. [`section`] takes `&Antigravity` directly and
 //! reads through it on every render — the same "click is the render" shape
 //! as the loaded path in `claude_usage.rs`, minus the loading state that
 //! only made sense while something was in flight. Inventing a
@@ -95,12 +95,13 @@
 //! through the render code.
 
 use chrono::{DateTime, Local, Utc};
-use iced::widget::{column, container, progress_bar, row, rule, text, Space};
+use iced::widget::{column, container, progress_bar, row, text, Space};
 use iced::{Element, Fill};
 use midgard::convert::ColorExt;
 use midgard::style::container::SessionStatus;
 use midgard::{style, Chrome, Theme};
 
+use super::agent_usage::{separator, separator_height};
 use crate::modules::antigravity::{Antigravity, Tokens, Usage, UsageWindow};
 
 /// The `gemini-weekly` quota bucket's row label — wire slot 1. See the
@@ -113,74 +114,54 @@ const GEMINI_WEEKLY_LABEL: &str = "gemini weekly";
 /// models. Same captured-not-frozen status as [`GEMINI_WEEKLY_LABEL`].
 const THIRD_PARTY_WEEKLY_LABEL: &str = "3p weekly";
 
-/// How many session rows the popover surface budgets space for — see
-/// `claude_usage::BUDGETED_SESSIONS` for the shared declare-before-you-know
-/// reasoning (`tray_menu::BUDGETED_ROWS`'s doc comment has the full
-/// analysis). Same count as the Claude Code popover: Jordan's "a handful of
-/// sessions, not thousands" working set applies equally to agy.
-const BUDGETED_SESSIONS: f32 = 6.0;
-
-/// The popover surface's declared height: content padding, one header line,
-/// the budgeted session rows, and the two quota gauge rows (each separator
-/// riding the same `island_gap` allowance `tray_menu`'s separators use).
+/// The height of this section with `sessions` conversations: the header, a row
+/// for each conversation (or the one line that says there are none), and the
+/// two quota gauges under a separator when `usage` is fresh enough to show.
 ///
-/// **Unchanged by stage 26b's token column.** The per-session gauge and
-/// numbers land *inside* the existing row — one `sizes.list_row` line, the
-/// same allowance the quota gauges already prove a `progress_bar` fits in —
-/// so the row count is what it was and this budget doesn't move.
-///
-/// **No totals-row allowance** — the one structural difference from
-/// `claude_usage::height`, and it survives having numbers to show:
-/// `TokensChanged` reports *per-session* counters against *per-session*
-/// context windows, and summing those would produce a number ("2.1M of
-/// 3.1M") describing no real limit anywhere. The Claude Code popover's
-/// totals row aggregates spend against one account; there is no equivalent
-/// question here, and the account-wide one is exactly what the quota gauges
-/// below the separator already answer. The gauge rows are still budgeted
-/// unconditionally, for the same declare-before-you-know reason
-/// `claude_usage::height` documents: a popover with no fresh snapshot to
-/// show simply has two rows of blank ink at the bottom, never a panic or
-/// clipped content.
-pub fn height(theme: &Theme) -> f32 {
-    theme.sizes.popover_padding * 2.0
-        + theme.sizes.list_row * (BUDGETED_SESSIONS + 3.0)
-        + theme.sizes.island_gap * 2.0
+/// There is **no totals row**, unlike in the Claude Code section:
+/// `TokensChanged` reports per-session counters against per-session context
+/// windows, and their sum would describe no real limit anywhere. The
+/// account-wide question is what the quota gauges already answer.
+pub(super) fn height(theme: &Theme, sessions: usize, usage: Option<Usage>) -> f32 {
+    let list = theme.sizes.list_row * (1 + sessions.max(1)) as f32;
+    if usage.is_some_and(|usage| !is_stale(&usage, Local::now().timestamp())) {
+        list + separator_height(theme) + theme.sizes.list_row * 2.0
+    } else {
+        list
+    }
 }
 
-/// The whole popover body: header, one row per tracked conversation — or a
-/// quiet "No sessions" line, unreachable in practice since the trigger
-/// itself is gated on [`Antigravity::is_present`] — plus, when a fresh
+/// The section: header, one row per tracked conversation — or a quiet
+/// "No sessions" line, while the other agent has some — plus, when a fresh
 /// rate-limit snapshot is in hand, the two gauge rows under their own
 /// separator.
 ///
 /// Reads `antigravity` directly rather than through any popover-local
 /// state — see the module doc comment's "why this view is synchronous"
 /// section for why there is nothing else to thread through here.
-pub fn view<'a>(theme: &Theme, antigravity: &'a Antigravity) -> Element<'a, crate::Message> {
+pub(super) fn section<'a>(
+    theme: &Theme,
+    antigravity: &'a Antigravity,
+) -> Element<'a, crate::Message> {
     // Read once per render and handed to the pure staleness/formatting
     // functions below — the `modules::clock` testability pattern
-    // `claude_usage::view` already uses.
+    // `claude_usage::section` already uses.
     let now = Local::now();
 
     let targets = antigravity.usage_targets();
-    let sessions: Element<'a, crate::Message> = if targets.is_empty() {
-        // Only reachable if every conversation ended between the click and
-        // this render — the trigger doesn't render without sessions.
-        quiet_line(theme, "No sessions")
-    } else {
-        let mut lines: Vec<Element<'a, crate::Message>> = vec![header(theme)];
-        for target in &targets {
-            lines.push(session_row(
-                theme,
-                target.id.clone(),
-                target.status,
-                target.tokens,
-            ));
-        }
-        column(lines).into()
-    };
+    let mut lines: Vec<Element<'a, crate::Message>> = vec![header(theme)];
+    if targets.is_empty() {
+        lines.push(quiet_line(theme, "No sessions"));
+    }
+    for target in &targets {
+        lines.push(session_row(
+            theme,
+            target.id.clone(),
+            target.status,
+            target.tokens,
+        ));
+    }
 
-    let mut lines: Vec<Element<'a, crate::Message>> = vec![sessions];
     if let Some(usage) = antigravity.usage() {
         if !is_stale(&usage, now.timestamp()) {
             lines.push(separator(theme));
@@ -199,12 +180,7 @@ pub fn view<'a>(theme: &Theme, antigravity: &'a Antigravity) -> Element<'a, crat
         }
     }
 
-    container(column(lines))
-        .style(style::container::popover(theme, Chrome::Shell))
-        .padding(theme.sizes.popover_padding)
-        .width(Fill)
-        .height(Fill)
-        .into()
+    column(lines).into()
 }
 
 /// Whether a snapshot is too old to show — identical rule and reasoning to
@@ -289,7 +265,7 @@ fn quiet_line<'a>(theme: &Theme, label: &'static str) -> Element<'a, crate::Mess
     .into()
 }
 
-/// The header line: the module's name in primary ivory, with the two
+/// The header line: the agent's name in primary ivory, with the two
 /// right-hand columns named quietly beside it — exactly `claude_usage::
 /// header`'s shape, and for the same reason: labelling the columns once up
 /// here is what lets every row below be bare numbers. `context` names the
@@ -313,8 +289,8 @@ fn header<'a>(theme: &Theme) -> Element<'a, crate::Message> {
     .into()
 }
 
-/// One conversation's line: its dot (the same `status_dot` the bar draws,
-/// at full opacity — the popover doesn't breathe, matching
+/// One conversation's line: its dot (the theme's `status_dot`, at full
+/// opacity — the popover doesn't breathe, matching
 /// `claude_usage::session_row`), the shortened id in primary ivory, the
 /// status quietly beside it, then the context-fill gauge and the token pair
 /// on the right.
@@ -327,7 +303,7 @@ fn header<'a>(theme: &Theme) -> Element<'a, crate::Message> {
 /// **A session with no [`Tokens`] yet renders neither gauge nor numbers** —
 /// the middle `Space` simply expands where the gauge would have gone and the
 /// row ends after the status. Absence is silent (the module's idiom
-/// throughout), and it keeps the row list matching the bar's dots one for
+/// throughout), and it keeps the row list matching the bar's icons one for
 /// one whatever the statusline has or hasn't reported. Same for a session
 /// whose `context_size` is `0`: [`context_fill`] returns `None` rather than
 /// dividing by it, so the numbers still show and only the gauge is dropped.
@@ -415,10 +391,9 @@ fn context_fill(tokens: Tokens) -> Option<f32> {
 /// Token counts read at a glance: exact below a thousand, one decimal of
 /// `k`/`M` above.
 ///
-/// A verbatim copy of `claude_usage::format_tokens` (private there, and that
-/// file is not this stage's to edit), kept identical on purpose — the two
-/// popovers sit one click apart on the same bar and a number must not mean
-/// two different things between them. If a third agent module ever wants it,
+/// A verbatim copy of `claude_usage::format_tokens`, kept identical on purpose
+/// — the two sections share one popover and a number must not mean two
+/// different things between them. If a third agent module ever wants it,
 /// that is the moment to lift one shared helper rather than keep a third
 /// copy.
 fn format_tokens(count: u64) -> String {
@@ -429,14 +404,6 @@ fn format_tokens(count: u64) -> String {
     } else {
         format!("{:.1}M", count as f64 / 1_000_000.0)
     }
-}
-
-/// A divider — identical to `claude_usage::separator`.
-fn separator<'a>(theme: &Theme) -> Element<'a, crate::Message> {
-    container(rule::horizontal(1.0).style(style::rule::rest(theme, Chrome::Shell)))
-        .padding(iced::padding::vertical(theme.sizes.island_gap / 2.0))
-        .width(Fill)
-        .into()
 }
 
 /// Conversation ids are UUIDs; the first block is plenty to tell a handful
@@ -465,19 +432,13 @@ mod tests {
     use crate::modules::antigravity::Message;
 
     #[test]
-    fn height_is_positive() {
-        let theme = Theme::default();
-        assert!(height(&theme) > 0.0);
-    }
-
-    #[test]
-    fn view_renders_without_panicking_with_no_sessions() {
+    fn the_section_renders_without_panicking_with_no_sessions() {
         let theme = Theme::default();
         let antigravity = Antigravity::default();
-        let _: Element<'_, crate::Message> = view(&theme, &antigravity);
+        let _: Element<'_, crate::Message> = section(&theme, &antigravity);
     }
 
-    /// Rows *and* gauges in one render — the whole popover as it looks in
+    /// Rows *and* gauges in one render — the whole section as it looks in
     /// practice, the way `claude_usage`'s equivalent test does it.
     ///
     /// `Sessions`' entries are private to `modules::antigravity` (by design —
@@ -486,7 +447,7 @@ mod tests {
     /// `#[cfg(test)]` `Sessions::seed` door rather than by reaching into
     /// `entries`.
     #[test]
-    fn view_renders_without_panicking_with_rows_and_gauges() {
+    fn the_section_renders_without_panicking_with_rows_and_gauges() {
         use crate::modules::antigravity::Sessions;
 
         let theme = Theme::default();
@@ -505,7 +466,7 @@ mod tests {
                 resets_at: u64::MAX,
             },
         }));
-        let _: Element<'_, crate::Message> = view(&theme, &antigravity);
+        let _: Element<'_, crate::Message> = section(&theme, &antigravity);
     }
 
     /// The per-row rendering itself, exercised directly (pure function, no
@@ -606,7 +567,7 @@ mod tests {
     #[test]
     fn token_counts_are_abbreviated_the_way_claude_usage_abbreviates_them() {
         // Kept byte-identical to `claude_usage::format_tokens`' own test: the
-        // two popovers are one click apart and a number must not mean two
+        // two sections share one popover and a number must not mean two
         // different things between them.
         assert_eq!(format_tokens(0), "0");
         assert_eq!(format_tokens(999), "999");
@@ -615,13 +576,13 @@ mod tests {
         assert_eq!(format_tokens(1_230_000), "1.2M");
     }
 
-    /// The whole popover over a *populated* row list — the path the two
-    /// `view` tests above can't reach, since `Sessions`' entries are private
+    /// The whole section over a *populated* row list — the path the two
+    /// `section` tests above can't reach, since `Sessions`' entries are private
     /// by design (see `modules::antigravity`'s doc comment on why order and
     /// identity are guarded behind its fold). `Sessions::seed` is that
     /// module's `#[cfg(test)]` door for exactly this.
     #[test]
-    fn view_renders_rows_carrying_tokens_without_panicking() {
+    fn the_section_renders_rows_carrying_tokens_without_panicking() {
         use crate::modules::antigravity::Sessions;
 
         let theme = Theme::default();
@@ -642,7 +603,7 @@ mod tests {
         antigravity.update(Message::Updated(sessions));
 
         assert_eq!(antigravity.usage_targets().len(), 2);
-        let _: Element<'_, crate::Message> = view(&theme, &antigravity);
+        let _: Element<'_, crate::Message> = section(&theme, &antigravity);
     }
 
     // -- the quota gauges (identical rules to `claude_usage`'s) ------------

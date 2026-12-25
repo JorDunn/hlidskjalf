@@ -1,7 +1,7 @@
 # contrib/antigravity
 
-Hook-side and bus-side scripts that feed the panel's Antigravity (`agy`)
-session-status island (`src/modules/antigravity.rs`). Structural sibling of
+Hook-side and bus-side scripts that feed the Antigravity (`agy`) sessions in
+the panel's AI island (`src/modules/antigravity.rs`). Structural sibling of
 `contrib/claude-code/` — read that directory first if this one is
 unfamiliar; the differences from it are called out below and in each file's
 own header comment.
@@ -86,7 +86,7 @@ installed.
    the full merge steps) to get the quota gauges and the continuous
    `agent_state`-driven status updates. Wiring only `hooks.json.example`
    still works on its own — that alone gets `working`/`done`/`attention`
-   dots from hooks, just without `UsageChanged`/`TokensChanged` or the
+   from hooks, just without `UsageChanged`/`TokensChanged` or the
    `agent_state`-driven `seen`/`idle`/`attention` updates between hook
    events.
 
@@ -168,8 +168,8 @@ hand.
 agy's five hook events (`PreToolUse`, `PostToolUse`, `PreInvocation`,
 `PostInvocation`, `Stop`) include nothing equivalent to Claude Code's
 `SessionEnd`. `emit.sh ended` exists and works (a hand-rolled wrapper could
-call it), but nothing agy fires today ever does — so, unlike Claude Code's
-island where a stale dot is an edge case, an Antigravity dot **normally**
+call it), but nothing agy fires today ever does — so, unlike Claude Code,
+where a stale session is an edge case, an Antigravity session **normally**
 lingers until the panel restarts, even for conversations long finished. This
 is accepted, not a bug to fix here (Jordan, 2026-08-14) — see
 `src/modules/antigravity.rs`'s module doc comment for the full reasoning

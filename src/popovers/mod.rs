@@ -1,5 +1,5 @@
-//! Popover **content** — one file per [`crate::popover::PopoverKind`], as
-//! opposed to `popover.rs`'s open/close lifecycle manager.
+//! Popover **content** — one file per [`crate::popover::PopoverKind`] (and one
+//! per agent for the sections of `agent_usage`), as opposed to `popover.rs`'s open/close lifecycle manager.
 //!
 //! This is the one sanctioned "module directory" outside `src/modules/`
 //! (mirroring the deviation `src/modules/tray/` will be, per PLAN.md Stage
@@ -9,6 +9,7 @@
 //! directory instead. `mod.rs` here re-exports the content modules and
 //! holds [`centered`], the one view helper they share.
 
+pub mod agent_usage;
 pub mod antigravity_usage;
 pub mod claude_usage;
 pub mod quick_settings;

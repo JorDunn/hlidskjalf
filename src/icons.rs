@@ -89,31 +89,29 @@ pub enum Icon {
     Bluetooth,
     BluetoothConnected,
     BluetoothOff,
-    /// The Claude Code module's default bar glyph: the Anthropic "A" mark.
+    /// The default icon of a Claude Code session: the Anthropic "A" mark.
     /// One of the two deliberate brand assets in an otherwise all-Lucide
     /// set (Jordan's call, 2026-08-01 — it replaced the Lucide `sparkle`
-    /// stand-in): the module reports on a specific product, so its glyph is
+    /// stand-in): the sessions are of a specific product, so their glyph is
     /// that product's mark. Solid-filled like `Play` (a wordmark letterform
     /// has no stroke to bake a width into), and tinted at view time like
-    /// every other icon — the asset carries no brand color. Sits at the
-    /// head of the session-dot row and doubles as the usage-popover
-    /// trigger's icon.
+    /// every other icon — the asset carries no brand color. Drawn once per
+    /// session in the AI island (`modules::agents`).
     Anthropic,
-    /// The Claude Code module's alternative bar glyph: Claude Code's own
+    /// The alternative icon of a Claude Code session: Claude Code's own
     /// terminal-window mark, chosen by `claude-icon = "claude-code"` in
     /// `config.toml` (see `crate::config::ClaudeIcon`). The second brand
     /// asset, same treatment as [`Anthropic`][Icon::Anthropic] above:
     /// solid-filled, no baked-in brand color, theme-tinted at view time.
     ClaudeCode,
-    /// The Antigravity module's bar glyph: the Antigravity CLI's own brand
+    /// The icon of an Antigravity session: the Antigravity CLI's own brand
     /// mark (the arch-and-plume rune Jordan supplied, 2026-08-14). The third
     /// deliberate brand asset in an otherwise all-Lucide set, and for the
-    /// same reason as [`Anthropic`][Icon::Anthropic]: the module reports on
-    /// one specific product, so it wears that product's mark. Unlike the
+    /// same reason as [`Anthropic`][Icon::Anthropic]: the sessions are of
+    /// one specific product, so they wear that product's mark. Unlike the
     /// Claude Code pair there is no config knob choosing between glyphs —
     /// Antigravity ships one mark, so `crate::config` has no
-    /// `antigravity-icon` counterpart to `claude-icon` and
-    /// `modules::antigravity` names this variant directly. Solid-filled
+    /// `antigravity-icon` counterpart to `claude-icon`. Solid-filled
     /// (`fill-rule="evenodd"`, no stroke), no baked-in brand color,
     /// theme-tinted at view time like every other icon.
     Antigravity,

@@ -88,25 +88,13 @@ pub enum PopoverKind {
     /// rule (below) now has two real kinds to prove it with, so `Probe` is
     /// gone.
     TrayMenu,
-    /// The Claude Code usage readout (2026-08-01): per-session token totals
-    /// summed from each session's transcript, opened by clicking the claude
-    /// group's mark-and-dots trigger. Content in
-    /// `popovers::claude_usage`; the transcript reads happen once per open
-    /// (`Panel::open_claude_usage`'s fetch task), never on a timer.
-    ClaudeUsage,
-    /// The Antigravity usage readout (Stage 26): per-session status rows —
-    /// each with its token counters and a context-window fill gauge the
-    /// Claude Code popover has no equivalent of (stage 26b) — plus the
-    /// account's two weekly quota gauges, opened by clicking the antigravity
-    /// group's mark-and-dots trigger. Content in
-    /// `popovers::antigravity_usage`, and still **no fetch task**: unlike
-    /// `ClaudeUsage`, whose numbers come off a transcript file, agy's arrive
-    /// by `TokensChanged` signal, so this kind's content is a synchronous
-    /// read of `Antigravity`'s already-folded state and its trigger routes
-    /// through the plain [`Message::Triggered`] toggle like
-    /// `QuickSettings`/`TrayMenu` rather than getting its own
-    /// `open_antigravity_usage` opener.
-    AntigravityUsage,
+    /// The AI island's readout: the Claude Code sessions with their token
+    /// totals and rate limits, then the Antigravity ones with their counters
+    /// and quotas. Opened by a click anywhere on the island. Content in
+    /// `popovers::agent_usage`; the Claude Code totals come from transcript
+    /// files, read once per open (`Panel::open_agent_usage`), never on a
+    /// timer.
+    AgentUsage,
 }
 
 impl PopoverKind {
@@ -135,12 +123,15 @@ impl PopoverKind {
     /// 16's placeholder (`sizes.list_row * 6.0`, a guess at a plausible
     /// block for the 2×2 grid plus sliders and media row) is gone now that
     /// there's real content to measure against.
+    ///
+    /// `AgentUsage` gives the tallest it can get: how many sessions there are
+    /// is panel state, so `Panel::apply_popover_action` puts the height for
+    /// the sessions of the moment in its place.
     pub fn height(self, theme: &Theme) -> f32 {
         match self {
             PopoverKind::QuickSettings => crate::popovers::quick_settings::height(theme),
             PopoverKind::TrayMenu => crate::popovers::tray_menu::height(theme),
-            PopoverKind::ClaudeUsage => crate::popovers::claude_usage::height(theme),
-            PopoverKind::AntigravityUsage => crate::popovers::antigravity_usage::height(theme),
+            PopoverKind::AgentUsage => crate::popovers::agent_usage::max_height(theme),
         }
     }
 }
@@ -604,18 +595,13 @@ mod tests {
             crate::popovers::tray_menu::height(&theme)
         );
         assert_eq!(
-            PopoverKind::ClaudeUsage.height(&theme),
-            crate::popovers::claude_usage::height(&theme)
-        );
-        assert_eq!(
-            PopoverKind::AntigravityUsage.height(&theme),
-            crate::popovers::antigravity_usage::height(&theme)
+            PopoverKind::AgentUsage.height(&theme),
+            crate::popovers::agent_usage::max_height(&theme)
         );
         for kind in [
             PopoverKind::QuickSettings,
             PopoverKind::TrayMenu,
-            PopoverKind::ClaudeUsage,
-            PopoverKind::AntigravityUsage,
+            PopoverKind::AgentUsage,
         ] {
             assert!(kind.height(&theme) > 0.0);
         }
