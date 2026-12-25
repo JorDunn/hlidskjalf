@@ -221,12 +221,9 @@ impl ModuleName {
 /// Where the bar's mark glyph (style guide §9, "The mark") comes from, chosen by the
 /// top-level `mark = "…"` key. Consumed by `modules::mark::Mark`, which
 /// stores one of these and switches on it in `view` — see that module for
-/// how each variant actually reaches the screen (the two Mannaz
-/// variants draw libmidgard's marks, `Horns` and `Notch` route through
-/// `crate::icons`' embedded-asset machinery from Stage 8; [`File`] loads an SVG from disk at boot via
-/// `iced::widget::svg::Handle::from_path`, **not** `icons::icon` — the
-/// embedded-asset helper only knows about `include_bytes!`-compiled-in
-/// icons, and a user-supplied path is the opposite of that by definition).
+/// how each variant actually reaches the screen (the built-in
+/// variants draw libmidgard's marks; [`File`] loads an SVG from disk through
+/// `iced::widget::svg::Handle::from_path`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum MarkSource {
     /// `mark = "builtin:mannaz"` — the woven Mannaz rune, the default. Also
@@ -317,6 +314,32 @@ impl AiStyle {
             "tint" => Some(Self::Tint),
             "badge" => Some(Self::Badge),
             "tile" => Some(Self::Tile),
+            _ => None,
+        }
+    }
+}
+
+/// The shape of the braid that shows the niri columns, chosen by the top-level
+/// `strip-style = "…"` key. A closed set, like `ai-style`. The shapes are the
+/// style guide's (§9, "The braid"); `crate::braid` draws them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StripStyle {
+    /// `strip-style = "knotwork"`: two strands with straight edges, one loop
+    /// per column. The default.
+    #[default]
+    Knotwork,
+    /// `strip-style = "twist"`: the same with rounded strands.
+    Twist,
+    /// `strip-style = "beard"`: a plait of three strands.
+    Beard,
+}
+
+impl StripStyle {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "knotwork" => Some(Self::Knotwork),
+            "twist" => Some(Self::Twist),
+            "beard" => Some(Self::Beard),
             _ => None,
         }
     }
@@ -502,6 +525,8 @@ pub struct PanelConfig {
     pub claude_icon: ClaudeIcon,
     /// How the AI island shows a session's status — see [`AiStyle`].
     pub ai_style: AiStyle,
+    /// The shape of the niri column strip (see [`StripStyle`]).
+    pub strip_style: StripStyle,
     /// The focused-window-title module's own knobs — see
     /// [`WindowTitleConfig`]. A *table* rather than two top-level keys
     /// because both knobs belong to one module, and because that is the
@@ -553,6 +578,7 @@ impl Default for PanelConfig {
             launcher: Some(DEFAULT_LAUNCHER.to_string()),
             claude_icon: ClaudeIcon::Anthropic,
             ai_style: AiStyle::Tint,
+            strip_style: StripStyle::Knotwork,
             window_title: WindowTitleConfig::default(),
         }
     }
@@ -714,6 +740,8 @@ impl PanelSettings {
             claude_icon: read_choice(table, "claude-icon", ClaudeIcon::parse, warn)
                 .unwrap_or_default(),
             ai_style: read_choice(table, "ai-style", AiStyle::parse, warn).unwrap_or_default(),
+            strip_style: read_choice(table, "strip-style", StripStyle::parse, warn)
+                .unwrap_or_default(),
             window_title: read_window_title(table, warn),
         };
         PanelSettings { config, warnings }
@@ -1287,6 +1315,7 @@ mod tests {
             launcher = "wofi --show drun"
             claude-icon = "claude-code"
             ai-style = "tile"
+            strip-style = "beard"
 
             [window-title]
             max-chars = 24
@@ -1325,6 +1354,7 @@ mod tests {
         assert_eq!(config.launcher, Some("wofi --show drun".to_string()));
         assert_eq!(config.claude_icon, ClaudeIcon::ClaudeCode);
         assert_eq!(config.ai_style, AiStyle::Tile);
+        assert_eq!(config.strip_style, StripStyle::Beard);
         assert_eq!(
             config.window_title,
             WindowTitleConfig {
@@ -1430,6 +1460,8 @@ mod tests {
             ("claude-icon = \"clod\"", "claude-icon"),
             ("ai-style = \"dots\"", "ai-style"),
             ("ai-style = 1", "ai-style"),
+            ("strip-style = \"dashes\"", "strip-style"),
+            ("strip-style = 3", "strip-style"),
             ("window-title = 5", "window-title"),
             ("window-title.max-chars = 0", "max-chars"),
             ("height = 99999999999999999999", "height"),
@@ -1751,6 +1783,19 @@ mod tests {
             ("ai-style = \"tile\"", AiStyle::Tile),
         ] {
             assert_eq!(parse(toml).ai_style, expected, "{toml:?}");
+        }
+    }
+
+    /// The three shapes, and the default for a config that says nothing.
+    #[test]
+    fn strip_style_takes_knotwork_twist_and_beard() {
+        for (toml, expected) in [
+            ("", StripStyle::Knotwork),
+            ("strip-style = \"knotwork\"", StripStyle::Knotwork),
+            ("strip-style = \"twist\"", StripStyle::Twist),
+            ("strip-style = \"beard\"", StripStyle::Beard),
+        ] {
+            assert_eq!(parse(toml).strip_style, expected, "{toml:?}");
         }
     }
 

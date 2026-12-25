@@ -8,7 +8,7 @@ consumer of the design-system crate [libmidgard](https://github.com/JorDunn/libm
 iced_layershell 0.19.x + zbus 5.
 
 The design source of truth is the
-[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.3.0/design/MIDGARD-STYLE-GUIDE.md)
+[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.4.0/design/MIDGARD-STYLE-GUIDE.md)
 — geometry, components, surfaces, motion, and the panel config sketch all come from it.
 The link is pinned to the same tag as the dependency: **update it with every pin bump.**
 One rule of this repo overrides the guide: Wi-Fi is iwd, not the NetworkManager the guide
@@ -98,8 +98,8 @@ island), and popover infrastructure (one open at a time) with quick settings.
   pill is itself the surface (solid `surface.base`, same treatment and screen-edge margins
   as the ledger bar — decided 2026-08-01; the translucent scrim is retired for the resting
   panel), so nothing nests a second surface inside it — the clock is plain `text.primary`
-  text on the island, never a pill. In the centre island the column strip's focused dash
-  is the one solid `text.primary` element; that dash is a documented exception to
+  text on the island, never a pill. In the centre island the focused part of the column
+  strip's braid is the one solid `text.primary` element; that part is a documented exception to
   "`interaction.active` = selected" (`interaction.active` never appears on the strip).
   Layout stays out of module code, but a module's surface treatment may legitimately
   differ per style (decided 2026-07-31) — `modules::clock` is the only one that does.
@@ -112,7 +112,7 @@ island), and popover infrastructure (one open at a time) with quick settings.
 
 - The `libmidgard` dependency (imported as `midgard`, with the `live` feature) and the
   `midgard-config` dependency (with the `watch` feature) are pinned to **one** release tag
-  (currently `tag = "libmidgard-v2.3.0"`, with a matching `version`). With two tags, cargo
+  (currently `tag = "libmidgard-v2.4.0"`, with a matching `version`). With two tags, cargo
   builds `midgard-theme` twice; `cargo tree -d` shows it.
   Bumping it is a deliberate, reviewed change — never switch to `branch = "main"`. Every
   bump also updates the style guide link in `CLAUDE.md`, `README.md` and `AGENTS.md`.
