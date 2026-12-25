@@ -111,8 +111,8 @@
 //! # Flagged: horizontal placement doesn't track which icon was clicked
 //!
 //! Every popover — quick settings and every tray menu alike — anchors at
-//! the same fixed margin from the panel's own edge (`SurfaceGeometry::of`'s
-//! popover arm, unchanged since Stage 16). A tray menu opened from the
+//! the same inset (`padding-right`) from the screen edge (`SurfaceGeometry::of`'s
+//! popover arm). A tray menu opened from the
 //! *first* tray icon and one opened from the *last* therefore appear at
 //! the exact same screen position, never actually under the item that was
 //! right-clicked. Exact anchor-to-widget positioning would need the

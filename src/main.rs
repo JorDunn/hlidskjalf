@@ -2,11 +2,12 @@
 //!
 //! One **floating bar** — not an edge-to-edge strip. The layer-shell
 //! surface still anchors to three edges (so it stretches with the output),
-//! but it carries margins: `sizes.panel_margin_ledger` at the sides and
-//! `sizes.panel_margin_ledger_top` at the anchored edge, which is what lifts
-//! the bar clear of the screen and lets `style::container::bar_pill` shape
-//! its ends with the theme's `radius.control`. It anchors to the top edge by default
-//! (or the
+//! but it carries margins: the `padding-*` settings, which default to
+//! `sizes.panel_margin_ledger` at the sides and
+//! `sizes.panel_margin_ledger_top` at the anchored edge. That is what
+//! lifts the bar clear of the screen and lets `style::container::bar_pill`
+//! shape its ends with the theme's `radius.control`. It anchors to the top
+//! edge by default (or the
 //! bottom edge with `config.toml`'s `edge = "bottom"` — see "Stage 14" below),
 //! reserving an exclusive zone so tiled windows sit beside it. Stage 3 lays
 //! the bar out ledger-style — left / center
@@ -373,7 +374,8 @@ struct SurfaceGeometry {
     /// Because the surface is anchored to left *and* right, the side margins
     /// shrink the stretched width by that much on each side; the
     /// anchored-edge margin is the gap between the screen edge and the
-    /// surface.
+    /// surface. A panel surface takes these three from the `padding-*`
+    /// settings and leaves the fourth, on the unanchored side, at 0.
     margin: (i32, i32, i32, i32),
     /// Pixels along the anchored edge that the compositor should keep clear
     /// of tiled windows. See [`SurfaceGeometry::of`] for the arithmetic and
@@ -414,12 +416,14 @@ impl SurfaceGeometry {
     /// margin to the reserved area themselves (measured on niri while
     /// writing Stage 15: with `exclusive_zone = 48` and `margin.top = 18`, a
     /// maximized window's tile height dropped by exactly 66 px — 48 + 18,
-    /// the margin counted once). As of 2026-08-01 the zone we pass is
-    /// **height + one edge margin**: the extra margin is a bottom gap, so
-    /// tiled windows keep the same breathing room below the panel as the
-    /// top margin gives it above (Jordan's ask). Total reserved strip =
-    /// zone + margin = height + 2 × edge margin: 84 for the ledger bar
-    /// (48+18+18), 76 for the islands strip (40+18+18).
+    /// the margin counted once). So the zone we pass is **height + the
+    /// window-side padding** (`padding-bottom` on a top bar, `padding-top`
+    /// on a bottom bar), and the anchored-edge margin is the screen-side
+    /// padding. Total reserved strip = zone + margin = height + both
+    /// vertical paddings, so tiled windows start right after the window-side
+    /// gap. With the default paddings the two gaps are equal (Jordan's ask,
+    /// 2026-08-01): 84 for the ledger bar (48+18+18), 76 for the islands
+    /// strip (40+18+18).
     ///
     /// Both panel surfaces reserve their own strip — with the islands a
     /// single surface (2026-08-01, see `IslandKind`'s doc comment for the
@@ -445,12 +449,18 @@ impl SurfaceGeometry {
     /// reservation on the output. Its edge margin is therefore not
     /// `popover_top` itself but the **gap**: `popover_top` minus the strip
     /// the panel reserves (exclusive zone + anchored-edge margin — wlr
-    /// compositors add the margin to the reservation). Since the bottom-gap
-    /// change (2026-08-01) that strip already exceeds `popover_top` — 84 in
+    /// compositors add the margin to the reservation). With the default
+    /// paddings and height that strip already exceeds `popover_top` — 84 in
     /// ledger style (48+18+18), 76 in islands (40+18+18) — so the gap
     /// clamps to 0 and the popover sits flush against the reserved strip,
-    /// i.e. exactly one edge margin (18) below the panel's bottom edge: the
-    /// same breathing room tiled windows now get.
+    /// i.e. exactly the window-side padding away from the panel: the same
+    /// breathing room tiled windows get.
+    ///
+    /// Once `padding-top` or `padding-bottom` is set, `popover_top` is out
+    /// of the picture and the gap is always 0, so the distance from panel to
+    /// popover stays the window-side padding, down to none at all. With both
+    /// left to the theme, `popover_top` still applies, which only shows on a
+    /// bar made short enough with `height`.
     ///
     /// The strip is read back from the panel's own [`SurfaceGeometry`]
     /// (via [`initial_role`]) rather than re-derived from tokens, so a
@@ -468,13 +478,10 @@ impl SurfaceGeometry {
     /// surfaces measure from the same baseline, so they move together under
     /// any neighbour.
     ///
-    /// The side inset is `config.margin(theme)` — `panel_margin_ledger`
-    /// (20) in both styles since the islands margins were matched to the
-    /// ledger's — which lines the popover's right edge up with the end of
-    /// the panel it hangs from. It also means a user who moves the panel
-    /// with `margin` in `config.toml` moves the popover with it. (If
-    /// libmidgard ever grows a dedicated `popover_margin` token, this is
-    /// the line to change.)
+    /// The side inset is `padding-right`, the side the popover is anchored
+    /// to, which lines its right edge up with the end of the panel it hangs
+    /// from. (If libmidgard ever grows a dedicated `popover_margin` token,
+    /// this is the line to change.)
     fn of(role: SurfaceRole, config: &config::PanelConfig, theme: &Theme) -> Self {
         // Popovers share none of the panel surfaces' geometry — different
         // layer, different anchors, a real width, keyboard focus — so they
@@ -486,18 +493,21 @@ impl SurfaceGeometry {
             // own geometry instead of repeating the strip arithmetic here
             // means the two can't drift.
             let panel = Self::of(initial_role(config), config, theme);
-            let strip = panel.exclusive_zone
-                + match config.edge {
-                    config::Edge::Top => panel.margin.0,
-                    config::Edge::Bottom => panel.margin.2,
-                };
-            // Clamped at 0: with the bottom-gap reservation the strip
-            // already passes `popover_top`, so the popover sits flush
-            // against the reserved strip — one edge margin below the panel —
-            // and can never climb back over its trigger. See the doc
+            let strip = panel.exclusive_zone.saturating_add(match config.edge {
+                config::Edge::Top => panel.margin.0,
+                config::Edge::Bottom => panel.margin.2,
+            });
+            // 0 puts the popover against the reserved strip, the window-side
+            // padding away from the panel. Only a config with no vertical
+            // padding of its own reaches for `popover_top`. Clamped at 0, so
+            // the popover can never climb back over its trigger. See the doc
             // comment for the full derivation.
-            let gap = (theme.sizes.popover_top as i32 - strip).max(0);
-            let side = config.margin(theme) as i32;
+            let gap = if config.padding_top.is_none() && config.padding_bottom.is_none() {
+                (theme.sizes.popover_top as i32 - strip).max(0)
+            } else {
+                0
+            };
+            let side = config.padding(theme).right as i32;
 
             return Self {
                 // Two edges only: the panel's edge and the right-hand side.
@@ -543,62 +553,46 @@ impl SurfaceGeometry {
 
         // Tokens are f32 logical pixels (GUI convention); the layer-shell
         // protocol speaks integer pixels. The casts below are the one place
-        // a size token crosses that boundary. Teaching note: `as u32` /
-        // `as i32` truncate, which is fine here — every value is a whole
-        // number by construction (a token default, or a TOML integer knob).
-        let (height, side_margin, edge_margin) = match role {
-            SurfaceRole::Bar => (
-                config.height(theme),
-                config.margin(theme),
-                // The ledger bar is inset by a *different* amount at the
-                // anchored edge (18) than at the sides (20) — the concept's
-                // proportions, measured off the mockup in Stage 14.5.
-                theme.sizes.panel_margin_ledger_top,
-            ),
-            SurfaceRole::Islands => (
-                // The islands strip is a `panel_pill` (40), not a
-                // `panel_bar` (48). `config.height` can't be used directly:
-                // it resolves an absent knob to `panel_bar` for *both*
-                // styles. Reading the `Option` here keeps an explicit
-                // `height = 52` in `config.toml` working while defaulting to
-                // the islands token.
-                config.height.unwrap_or(theme.sizes.panel_pill),
-                // Islands share the ledger bar's insets as of 2026-08-01
-                // (Jordan: the islands should match the ledger panel):
-                // `panel_margin_ledger` at the sides via `config.margin`,
-                // `panel_margin_ledger_top` at the anchored edge. The old
-                // uniform `panel_margin_islands` (26) inset is retired.
-                config.margin(theme),
-                theme.sizes.panel_margin_ledger_top,
-            ),
+        // a size crosses that boundary. Teaching note: `as u32` / `as i32`
+        // drop the fraction, so a setting of 10.5 is 10 pixels on screen.
+        let height = match role {
+            SurfaceRole::Bar => config.height(theme),
+            // The islands strip is a `panel_pill` (40), not a `panel_bar`
+            // (48). `config.height` can't be used directly: it resolves an
+            // absent knob to `panel_bar` for *both* styles. Reading the
+            // `Option` here keeps an explicit `height = 52` in `config.toml`
+            // working while defaulting to the islands token.
+            SurfaceRole::Islands => config.height.unwrap_or(theme.sizes.panel_pill),
             // Unreachable: the `if let` above returns for every popover.
-            // Spelled out rather than folded into the `Island` arm so that a
+            // Spelled out rather than folded into another arm so that a
             // future role added to `SurfaceRole` still makes this `match`
             // fail to compile instead of silently inheriting island geometry.
             SurfaceRole::Popover(_) => unreachable!("popovers return above"),
+        } as u32;
+
+        // Both styles take the same space around them (Jordan: the islands
+        // should match the ledger panel). The settings name physical sides,
+        // so the anchored edge decides which vertical padding faces the
+        // screen edge and which faces the windows.
+        let padding = config.padding(theme);
+        let (top, right) = (padding.top as i32, padding.right as i32);
+        let (bottom, left) = (padding.bottom as i32, padding.left as i32);
+        let (margin, window_side) = match config.edge {
+            config::Edge::Top => ((top, right, 0, left), bottom),
+            config::Edge::Bottom => ((0, right, bottom, left), top),
         };
 
-        let (height, side_margin, edge_margin) =
-            (height as u32, side_margin as i32, edge_margin as i32);
-
-        // A reserving surface reserves its own height **plus one more edge
-        // margin as a bottom gap** (Jordan, 2026-08-01: tiled windows should
-        // keep the same breathing room below the panel as above it). The
-        // compositor adds the anchored-edge margin itself, so the total
-        // reserved strip is `height + 2 × edge margin` — 48+18+18 = 84 for
-        // the ledger bar, 40+18+18 = 76 for the islands strip.
-        let exclusive_zone = match role {
-            SurfaceRole::Bar | SurfaceRole::Islands => height as i32 + edge_margin,
-            SurfaceRole::Popover(_) => unreachable!("popovers return above"),
-        };
+        // A reserving surface reserves its own height plus the window-side
+        // padding. The compositor adds the anchored-edge margin itself, so
+        // the total reserved strip is the height plus both vertical
+        // paddings. `saturating_add` because a setting may be absurdly large,
+        // and that must not end the panel.
+        let exclusive_zone = (height as i32).saturating_add(window_side);
 
         Self {
             anchor,
             size: (0, height),
-            margin: match config.edge {
-                config::Edge::Top => (edge_margin, side_margin, 0, side_margin),
-                config::Edge::Bottom => (0, side_margin, edge_margin, side_margin),
-            },
+            margin,
             exclusive_zone,
             // Both panel surfaces take input across their whole full-width
             // strip, exactly like each other (2026-08-01 — see
@@ -1040,9 +1034,9 @@ struct Panel {
     /// The parsed `config.toml` config, loaded at boot (Stage 14) and swapped
     /// wholesale by a live reload (the `Message::Config` arm). Read
     /// by `Panel::bar_view`/`Panel::module_view` for the module lists;
-    /// `theme`/`edge`/`height`/`margin` were already consumed in
+    /// `theme`/`edge`/`height`/`padding-*` were already consumed in
     /// `main` before `Panel::new` ran (they shape the layer-shell surface
-    /// itself — `margin` is now the surface's screen-edge inset, not
+    /// itself — the paddings are the space around the surface, not
     /// content padding — and that surface exists before any `Panel` does)
     /// but are kept here too
     /// since `PanelConfig` is one small, cheaply-cloned value and splitting
@@ -2817,9 +2811,9 @@ impl Panel {
         // larger inset read as dead space outside the mark's hit area).
         // `config.height(t)` rather than the `panel_bar` token so the inset
         // tracks the real geometry when `config.toml` sets a custom `height`
-        // (the two agree at the default). This is *not* `config.margin`:
-        // that knob is the surface's inset from the screen edge (`main`),
-        // not padding inside the bar.
+        // (the two agree at the default). This is *not* `config.padding`:
+        // those settings are the space around the surface (`main`), not
+        // padding inside the bar.
         .padding([
             0.0,
             (self.config.height(t) - t.sizes.panel_pill_clock) / 2.0,
@@ -3071,9 +3065,8 @@ impl Panel {
         // background is transparent — see `Panel::style`), and pushes the
         // cluster to the margin the island belongs at. The margin itself is
         // the layer-shell surface's, not padding here (see
-        // `SurfaceGeometry::of`), so the cluster lands
-        // `panel_margin_ledger` from the screen edge (the islands share the
-        // ledger's insets).
+        // `SurfaceGeometry::of`), so the cluster lands `padding-left` or
+        // `padding-right` from the screen edge, like the ledger bar.
         container(cluster)
             .width(Fill)
             .height(Fill)
@@ -3672,6 +3665,139 @@ mod tests {
         assert_eq!(settings.keyboard_interactivity, KeyboardInteractivity::None);
     }
 
+    // ---- Padding around the panel ----------------------------------------
+
+    /// Four different values, so that no two sides can be swapped without a
+    /// test noticing.
+    fn padded(style: config::PanelStyle, edge: config::Edge) -> config::PanelConfig {
+        config::PanelConfig {
+            style,
+            edge,
+            padding_top: Some(3.0),
+            padding_right: Some(5.0),
+            padding_bottom: Some(11.0),
+            padding_left: Some(13.0),
+            ..config::PanelConfig::default()
+        }
+    }
+
+    const STYLES: [(config::PanelStyle, SurfaceRole); 2] = [
+        (config::PanelStyle::Ledger, SurfaceRole::Bar),
+        (config::PanelStyle::Islands, SurfaceRole::Islands),
+    ];
+
+    /// `padding-top` is the physical top on either edge. The margin on the
+    /// anchored edge is the screen-side padding, the side margins are their
+    /// own settings, and the margin on the window side stays 0.
+    #[test]
+    fn padding_sets_each_margin_at_both_edges_and_in_both_styles() {
+        let theme = Theme::default();
+        for (style, role) in STYLES {
+            let top = SurfaceGeometry::of(role, &padded(style, config::Edge::Top), &theme);
+            assert_eq!(top.margin, (3, 5, 0, 13), "{style:?}");
+            let bottom = SurfaceGeometry::of(role, &padded(style, config::Edge::Bottom), &theme);
+            assert_eq!(bottom.margin, (0, 5, 11, 13), "{style:?}");
+        }
+    }
+
+    /// The reserved strip (the zone we pass plus the anchored-edge margin
+    /// the compositor adds) is the height plus both vertical paddings.
+    #[test]
+    fn the_reserved_space_is_the_height_plus_both_vertical_paddings() {
+        let theme = Theme::default();
+        for (style, role) in STYLES {
+            let height = match role {
+                SurfaceRole::Bar => theme.sizes.panel_bar as i32,
+                _ => theme.sizes.panel_pill as i32,
+            };
+            // The zone we pass holds the window-side padding.
+            let top = SurfaceGeometry::of(role, &padded(style, config::Edge::Top), &theme);
+            assert_eq!(top.exclusive_zone, height + 11, "{style:?}");
+            assert_eq!(top.exclusive_zone + top.margin.0, height + 14);
+            let bottom = SurfaceGeometry::of(role, &padded(style, config::Edge::Bottom), &theme);
+            assert_eq!(bottom.exclusive_zone, height + 3, "{style:?}");
+            assert_eq!(bottom.exclusive_zone + bottom.margin.2, height + 14);
+        }
+    }
+
+    /// With a padding of your own the popover sits on the reserved strip,
+    /// so the gap to the bar is the window-side padding, and its right edge
+    /// lines up with the bar's.
+    #[test]
+    fn a_popover_follows_the_padding_at_both_edges_and_in_both_styles() {
+        let theme = Theme::default();
+        let role = SurfaceRole::Popover(PopoverKind::QuickSettings);
+        for (style, _) in STYLES {
+            let top = SurfaceGeometry::of(role, &padded(style, config::Edge::Top), &theme);
+            assert_eq!(top.margin, (0, 5, 0, 0), "{style:?}");
+            let bottom = SurfaceGeometry::of(role, &padded(style, config::Edge::Bottom), &theme);
+            assert_eq!(bottom.margin, (0, 5, 0, 0), "{style:?}");
+        }
+    }
+
+    /// A window-side padding of 0 puts the popover against the bar, even
+    /// though the strip then ends above `popover_top`.
+    #[test]
+    fn a_zero_window_side_padding_leaves_no_gap_under_the_popover() {
+        let theme = Theme::default();
+        let role = SurfaceRole::Popover(PopoverKind::QuickSettings);
+        for (edge, padding_top, padding_bottom) in [
+            (config::Edge::Top, None, Some(0.0)),
+            (config::Edge::Bottom, Some(0.0), None),
+            (config::Edge::Top, Some(0.0), Some(0.0)),
+        ] {
+            let config = config::PanelConfig {
+                edge,
+                padding_top,
+                padding_bottom,
+                ..config::PanelConfig::default()
+            };
+            let popover = SurfaceGeometry::of(role, &config, &theme);
+            assert_eq!((popover.margin.0, popover.margin.2), (0, 0), "{edge:?}");
+        }
+    }
+
+    /// Without vertical padding settings a popover keeps the place it had:
+    /// `popover_top` from the screen edge when a short bar leaves room.
+    #[test]
+    fn a_short_panel_without_padding_settings_keeps_the_popover_at_popover_top() {
+        let theme = Theme::default();
+        let config = config::PanelConfig {
+            height: Some(20.0),
+            padding_left: Some(0.0),
+            ..config::PanelConfig::default()
+        };
+        let popover = SurfaceGeometry::of(
+            SurfaceRole::Popover(PopoverKind::QuickSettings),
+            &config,
+            &theme,
+        );
+        let strip = 20 + 2 * theme.sizes.panel_margin_ledger_top as i32;
+        assert_eq!(popover.margin.0, theme.sizes.popover_top as i32 - strip);
+    }
+
+    /// A save that changes only one padding reaches the live surface: it is
+    /// sent new margins and a new exclusive zone.
+    #[test]
+    fn a_reload_that_changes_only_a_padding_updates_the_surface() {
+        for config in [
+            config::PanelConfig {
+                padding_bottom: Some(4.0),
+                ..config::PanelConfig::default()
+            },
+            config::PanelConfig {
+                padding_left: Some(4.0),
+                ..config::PanelConfig::default()
+            },
+        ] {
+            let mut panel = test_panel();
+            let _ = panel.update(Message::SurfaceOpened(window::Id::unique()));
+            let task = reload(&mut panel, config);
+            // Anchor, size, margin and exclusive zone.
+            assert!(task.units() >= 4);
+        }
+    }
+
     // ---- Stage 16: popover infrastructure -------------------------------
 
     /// The popover placement, as arithmetic: `sizes.popover_width` wide,
@@ -3711,7 +3837,7 @@ mod tests {
                 geometry.margin.0,
                 (theme.sizes.popover_top as i32 - strip).max(0)
             );
-            assert_eq!(geometry.margin.1, config.margin(&theme) as i32);
+            assert_eq!(geometry.margin.1, config.padding(&theme).right as i32);
             assert_eq!(geometry.margin.2, 0);
             assert_eq!(
                 geometry.exclusive_zone, 0,

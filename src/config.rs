@@ -74,6 +74,13 @@
 //! internals — `main.rs`'s `match` is exhaustive over [`ModuleName`], so
 //! the compiler catches a forgotten arm the moment a variant is added here.
 //!
+//! # `margin` is gone
+//!
+//! `margin` set only the left and right sides. `padding-top`,
+//! `padding-right`, `padding-bottom` and `padding-left` replace it (see
+//! [`PanelConfig::padding`]). Like `colors` below, a leftover key is ignored,
+//! with a warning that names the replacement.
+//!
 //! # `colors` is gone
 //!
 //! The panel's colors come from the live Midgard theme, which this file has
@@ -326,7 +333,7 @@ impl TitleOverflow {
 pub const DEFAULT_TITLE_MAX_CHARS: usize = 50;
 
 /// The `[panel.window-title]` table — the focused-window title's two knobs,
-/// resolved to concrete values (unlike `margin`/`height`, neither of these
+/// resolved to concrete values (unlike `height` and the paddings, neither of these
 /// has a theme token to defer to, so there is no `Option` to resolve later).
 ///
 /// `max_chars` is a count of **characters**, not pixels: approximate under a
@@ -428,22 +435,27 @@ fn expand_tilde_with_home(path: &str, home: Option<std::ffi::OsString>) -> PathB
 /// ([`ConfigFile::subscription`]; `main.rs`'s reload arm is what re-applies
 /// the result to the running panel).
 ///
-/// `margin`/`height` are `Option<f32>` rather than plain `f32`: "absent
+/// `height` and the four paddings are `Option<f32>` rather than plain `f32`: "absent
 /// knob → today's behavior" (the module doc comment's resilience rules)
 /// needs a theme in hand to know what "today's behavior" *is* (the
-/// `sizes.panel_bar`/`sizes.panel_margin_ledger` tokens), and `PanelConfig`
+/// `sizes.panel_bar` and `sizes.panel_margin_ledger*` tokens), and `PanelConfig`
 /// itself is built before `main.rs` necessarily has a `&Theme` reference
 /// threaded all the way through parsing. Resolving the `Option` against a
-/// theme is [`PanelConfig::height`]/[`PanelConfig::margin`]'s job, called at
-/// the two sites in `main.rs`'s layer-shell setup that actually need a
+/// theme is [`PanelConfig::height`]/[`PanelConfig::padding`]'s job, called at
+/// the sites in `main.rs`'s layer-shell setup that actually need a
 /// concrete number — this is the same "tokens are the only source of a real
 /// default number" discipline CLAUDE.md asks of the rest of the codebase.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PanelConfig {
     pub style: PanelStyle,
     pub edge: Edge,
-    pub margin: Option<f32>,
     pub height: Option<f32>,
+    /// The `padding-*` settings, one per side — see
+    /// [`PanelConfig::padding`], which fills in the ones left out.
+    pub padding_top: Option<f32>,
+    pub padding_right: Option<f32>,
+    pub padding_bottom: Option<f32>,
+    pub padding_left: Option<f32>,
     pub left: Vec<ModuleName>,
     pub center: Vec<ModuleName>,
     pub right: Vec<ModuleName>,
@@ -490,8 +502,11 @@ impl Default for PanelConfig {
         PanelConfig {
             style: PanelStyle::Ledger,
             edge: Edge::Top,
-            margin: None,
             height: None,
+            padding_top: None,
+            padding_right: None,
+            padding_bottom: None,
+            padding_left: None,
             left: vec![ModuleName::Mark, ModuleName::WindowTitle],
             center: vec![ModuleName::Clock, ModuleName::NiriColumns],
             right: vec![
@@ -521,29 +536,41 @@ impl PanelConfig {
         self.height.unwrap_or(theme.sizes.panel_bar)
     }
 
-    /// The panel's **inset from the screen edge** (logical pixels,
-    /// horizontal): the `margin` knob if set, otherwise
-    /// `panel_margin_ledger` — for **both** styles. Islands originally used
-    /// the wider `panel_margin_islands` (26); Jordan matched the two on
-    /// 2026-08-01 (islands now share the ledger bar's inset, recorded in the
-    /// style guide's Sizes table), so the style no longer changes the
-    /// resolved margin. The match stays written out so a future style with a
-    /// genuinely different inset has an obvious slot.
+    /// The **space around the panel** (the bar, or the row of islands) in
+    /// logical pixels: each `padding-*` knob if set, otherwise the theme's
+    /// token. The sides default to `panel_margin_ledger`, top and bottom to
+    /// `panel_margin_ledger_top`, in **both** styles.
     ///
-    /// This is the style guide's own meaning of "panel margin", and as of
-    /// the floating-pill change it is literally that: `main.rs` feeds it to
-    /// the bar's layer-shell side margins, so the surface stops this many
-    /// pixels short of each screen edge. It used to be applied as padding
-    /// *inside* an edge-to-edge bar instead; the bar's content padding is
-    /// now derived from the bar and pill heights and is not configurable (see
-    /// `Panel::bar_view`). The vertical counterpart — the gap between the
-    /// anchored edge and the bar — is the `sizes.panel_margin_ledger_top`
-    /// token, with no config knob of its own.
-    pub fn margin(&self, theme: &Theme) -> f32 {
-        self.margin.unwrap_or(match self.style {
-            PanelStyle::Ledger | PanelStyle::Islands => theme.sizes.panel_margin_ledger,
-        })
+    /// The sides are physical: `top` is the top of the panel whichever
+    /// screen edge it is on. So on a top bar `top` is the gap to the screen
+    /// edge and `bottom` the gap to the windows, and on a bottom bar it is
+    /// the other way round. Turning these four numbers into layer-shell
+    /// margins and an exclusive zone is `SurfaceGeometry::of`'s job in
+    /// `main.rs`.
+    ///
+    /// This is space *outside* the panel. The padding inside the bar and
+    /// inside an island is derived from the theme and has no knob.
+    pub fn padding(&self, theme: &Theme) -> Padding {
+        let sides = theme.sizes.panel_margin_ledger;
+        let ends = theme.sizes.panel_margin_ledger_top;
+        Padding {
+            top: self.padding_top.unwrap_or(ends),
+            right: self.padding_right.unwrap_or(sides),
+            bottom: self.padding_bottom.unwrap_or(ends),
+            left: self.padding_left.unwrap_or(sides),
+        }
     }
+}
+
+/// The space around the panel, resolved against a theme — what
+/// [`PanelConfig::padding`] returns. Named fields rather than a tuple, so a
+/// call site can't mix up two sides by position.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Padding {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
 }
 
 /// What the `[panel]` table says: the settings, plus a warning for every part
@@ -608,16 +635,22 @@ impl PanelSettings {
         // lends it out for that one call and hands it back afterwards.
         let warn = &mut warnings;
 
+        if table.contains_key("margin") {
+            warn.push(RETIRED_MARGIN.to_owned());
+        }
         if table.contains_key("colors") {
             warn.push(RETIRED_COLORS.to_owned());
         }
         let config = PanelConfig {
             style: read_choice(table, "style", parse_style, warn).unwrap_or_default(),
             edge: read_choice(table, "edge", parse_edge, warn).unwrap_or_default(),
-            margin: read_number(table, "margin", |n| n.is_finite(), warn),
             // A bar less than a pixel high is not something the compositor
             // accepts: it ends the connection, and the panel with it.
             height: read_number(table, "height", |n| n.is_finite() && n >= 1.0, warn),
+            padding_top: read_padding(table, "padding-top", warn),
+            padding_right: read_padding(table, "padding-right", warn),
+            padding_bottom: read_padding(table, "padding-bottom", warn),
+            padding_left: read_padding(table, "padding-left", warn),
             left: read_module_list(table, "left", warn).unwrap_or(defaults.left),
             center: read_module_list(table, "center", warn).unwrap_or(defaults.center),
             right: read_module_list(table, "right", warn).unwrap_or(defaults.right),
@@ -630,6 +663,11 @@ impl PanelSettings {
         PanelSettings { config, warnings }
     }
 }
+
+/// The warning for a `margin` key carried over from an older config.
+const RETIRED_MARGIN: &str = "margin is no longer read — write its number as both \
+     padding-left and padding-right (padding-top and padding-bottom set the space above and \
+     below the panel); delete margin to stop seeing this hint";
 
 /// The warning for a `colors` table carried over from an older config.
 const RETIRED_COLORS: &str = "colors is no longer read — the panel follows the Midgard theme. \
@@ -965,7 +1003,7 @@ fn read_choice<T>(
 }
 
 /// `table.get(name)` as an `f32`, accepting either TOML integers
-/// (`margin = 26`) or floats (`margin = 26.0`). Anything else (a string, a
+/// (`height = 40`) or floats (`height = 40.5`). Anything else (a string, a
 /// boolean, an array), or a number `usable` refuses, warns and defaults.
 ///
 /// TOML can also spell `nan`, which is why every caller asks for a finite
@@ -983,6 +1021,11 @@ fn read_number(
         warnings.push(format!("{name} {value} is not usable — using default"));
     }
     number
+}
+
+/// One `padding-*` key: any finite number from 0 up.
+fn read_padding(table: &Table, name: &str, warnings: &mut Vec<String>) -> Option<f32> {
+    read_number(table, name, |n| n.is_finite() && n >= 0.0, warnings)
 }
 
 fn number_as_f32(value: &Value) -> Option<f32> {
@@ -1065,7 +1108,7 @@ fn read_window_title(table: &Table, warnings: &mut Vec<String>) -> WindowTitleCo
     }
 }
 
-/// `max-chars` as a positive count. Unlike `margin`/`height` (which accept
+/// `max-chars` as a positive count. Unlike `height` and the paddings (which accept
 /// floats, since a logical pixel can sensibly be fractional) this is a count
 /// of characters, so only TOML integers qualify — and only positive ones: a
 /// `max-chars = 0` would render every title as a bare `…`, and a negative
@@ -1174,8 +1217,11 @@ mod tests {
         let toml = r##"
             style = "islands"
             edge = "bottom"
-            margin = 26
             height = 40
+            padding-top = 1
+            padding-right = 2
+            padding-bottom = 3
+            padding-left = 4
 
             left   = ["mark", "window-title", "mpris"]
             center = ["clock", "niri-columns"]
@@ -1193,8 +1239,11 @@ mod tests {
 
         assert_eq!(config.style, PanelStyle::Islands);
         assert_eq!(config.edge, Edge::Bottom);
-        assert_eq!(config.margin, Some(26.0));
         assert_eq!(config.height, Some(40.0));
+        assert_eq!(config.padding_top, Some(1.0));
+        assert_eq!(config.padding_right, Some(2.0));
+        assert_eq!(config.padding_bottom, Some(3.0));
+        assert_eq!(config.padding_left, Some(4.0));
         assert_eq!(
             config.left,
             vec![ModuleName::Mark, ModuleName::WindowTitle, ModuleName::Mpris]
@@ -1308,8 +1357,8 @@ mod tests {
         for (line, name) in [
             ("style = \"cloud\"", "style"),
             ("style = 3", "style"),
-            ("margin = \"wide\"", "margin"),
-            ("margin = nan", "margin"),
+            ("padding-left = \"wide\"", "padding-left"),
+            ("padding-bottom = -1", "padding-bottom"),
             ("height = 0", "height"),
             ("height = -40", "height"),
             ("height = inf", "height"),
@@ -1733,43 +1782,123 @@ mod tests {
         );
     }
 
-    /// `height`/`margin` resolve to the theme's tokens when the knob is
-    /// absent — the "absent knob → today's behavior" rule, proven against
+    /// `height` and the paddings resolve to the theme's tokens when the knob
+    /// is absent — the "absent knob → today's behavior" rule, proven against
     /// the real `midgard::Theme` rather than a hand-copied
     /// number (which could drift from the token silently).
     #[test]
-    fn absent_height_and_margin_resolve_to_theme_defaults() {
+    fn absent_height_and_paddings_resolve_to_theme_defaults() {
         let theme = Theme::default();
         let config = PanelConfig::default();
         assert_eq!(config.height(&theme), theme.sizes.panel_bar);
-        assert_eq!(config.margin(&theme), theme.sizes.panel_margin_ledger);
+        assert_eq!(
+            config.padding(&theme),
+            Padding {
+                top: theme.sizes.panel_margin_ledger_top,
+                right: theme.sizes.panel_margin_ledger,
+                bottom: theme.sizes.panel_margin_ledger_top,
+                left: theme.sizes.panel_margin_ledger,
+            }
+        );
     }
 
     /// An explicit knob wins over the theme default.
     #[test]
-    fn explicit_height_and_margin_override_the_theme() {
+    fn explicit_height_overrides_the_theme() {
         let theme = Theme::default();
         let config = PanelConfig {
             height: Some(64.0),
-            margin: Some(12.0),
             ..PanelConfig::default()
         };
         assert_eq!(config.height(&theme), 64.0);
-        assert_eq!(config.margin(&theme), 12.0);
     }
 
-    /// `margin`/`height` take a TOML integer or float, and anything else
-    /// warns and defaults to the theme token — the per-knob rule applied to
-    /// the two numeric knobs.
+    /// Each padding setting lands on its own side, as an integer or a
+    /// decimal, and the sides left out stay with the theme.
     #[test]
-    fn margin_and_height_accept_integers_and_floats_only() {
-        let numbers = parse("margin = 26\nheight = 40.5");
-        assert_eq!(numbers.margin, Some(26.0));
-        assert_eq!(numbers.height, Some(40.5));
+    fn each_padding_setting_works_alone() {
+        let theme = Theme::default();
+        let defaults = PanelConfig::default().padding(&theme);
 
-        let nonsense = parse("margin = \"twenty\"\nheight = true");
-        assert_eq!(nonsense.margin, None);
-        assert_eq!(nonsense.height, None);
+        let top = parse("padding-top = 3").padding(&theme);
+        assert_eq!(
+            top,
+            Padding {
+                top: 3.0,
+                ..defaults
+            }
+        );
+        let right = parse("padding-right = 4.5").padding(&theme);
+        assert_eq!(
+            right,
+            Padding {
+                right: 4.5,
+                ..defaults
+            }
+        );
+        let bottom = parse("padding-bottom = 0").padding(&theme);
+        assert_eq!(
+            bottom,
+            Padding {
+                bottom: 0.0,
+                ..defaults
+            }
+        );
+        let left = parse("padding-left = 7").padding(&theme);
+        assert_eq!(
+            left,
+            Padding {
+                left: 7.0,
+                ..defaults
+            }
+        );
+    }
+
+    /// A negative, non-finite or non-number padding costs only that side,
+    /// and is reported by name.
+    #[test]
+    fn a_bad_padding_resets_only_that_setting() {
+        for key in [
+            "padding-top",
+            "padding-right",
+            "padding-bottom",
+            "padding-left",
+        ] {
+            for bad in ["-1", "-0.5", "nan", "inf", "\"wide\"", "true"] {
+                let other = if key == "padding-top" {
+                    "padding-left"
+                } else {
+                    "padding-top"
+                };
+                let found = settings(&format!("{key} = {bad}\n{other} = 5"));
+                let expected = parse(&format!("{other} = 5"));
+                assert_eq!(found.config, expected, "{key} = {bad}");
+                assert_eq!(found.warnings.len(), 1, "{:?}", found.warnings);
+                assert!(found.warnings[0].contains(key), "{:?}", found.warnings);
+            }
+        }
+    }
+
+    /// `margin` changes nothing any more, and one hint says what to write.
+    #[test]
+    fn a_leftover_margin_is_ignored_and_reported_with_its_replacement() {
+        for contents in ["margin = 26", "margin = \"wide\""] {
+            let found = settings(contents);
+            assert_eq!(found.config, PanelConfig::default(), "{contents}");
+            assert_eq!(found.warnings.len(), 1, "{:?}", found.warnings);
+            for name in ["margin", "padding-left", "padding-right"] {
+                assert!(found.warnings[0].contains(name), "{:?}", found.warnings);
+            }
+        }
+    }
+
+    /// `height` takes a TOML integer or float, and anything else warns and
+    /// defaults to the theme token.
+    #[test]
+    fn height_accepts_integers_and_floats_only() {
+        assert_eq!(parse("height = 40.5").height, Some(40.5));
+        assert_eq!(parse("height = 40").height, Some(40.0));
+        assert_eq!(parse("height = true").height, None);
     }
 
     /// A leftover `[colors]` table changes nothing: the document parses to
