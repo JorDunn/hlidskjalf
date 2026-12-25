@@ -161,24 +161,23 @@ pub enum ModuleName {
     Bluetooth,
     Battery,
     Claude,
-    /// The Antigravity (`agy`) session-dot row — Claude Code's sibling, its
-    /// own standalone group immediately right of `claude` (Phase 3,
-    /// 2026-08-14). Deliberately its own module rather than a shared "agents"
-    /// one: two agents, two interfaces, two dot rows.
+    /// The Antigravity (`agy`) sessions. This name and [`Claude`](Self::Claude)
+    /// say which agents the one AI island shows; they are not two places on
+    /// the bar (see [`PanelConfig::regions`]). The two listeners stay separate
+    /// modules: two agents, two D-Bus interfaces.
     ///
     /// **No `antigravity-icon` counterpart to [`ClaudeIcon`]**, and that
     /// asymmetry is intentional rather than an oversight: `claude-icon` exists
     /// only because Claude Code ships *two* brand marks worth choosing between
     /// (the Anthropic "A" and Claude Code's terminal window). Antigravity
-    /// ships one, so there is nothing for a knob to choose and
-    /// `modules::antigravity` names `icons::Icon::Antigravity` directly.
+    /// ships one, so there is nothing for a knob to choose.
     Antigravity,
     Tray,
     /// The notification indicator (Phase 4, 2026-09-05) — the bell, its count,
     /// and the two clicks that reach `saola-notifications`. **Rendered last in
     /// the right region regardless of where it appears in the array**, like
     /// `claude`/`antigravity`/`tray`: `main.rs`'s `Panel::right_region_split`
-    /// pulls all four out of the status cluster and lays them down in a fixed
+    /// pulls them out of the status cluster and lays them down in a fixed
     /// order, which puts the bell at the trailing end — directly above where
     /// the daemon anchors its centre.
     ///
@@ -189,6 +188,12 @@ pub enum ModuleName {
 }
 
 impl ModuleName {
+    /// Whether this name stands for an AI agent, and so for a share of the AI
+    /// island instead of a place of its own.
+    pub fn is_agent(self) -> bool {
+        matches!(self, Self::Claude | Self::Antigravity)
+    }
+
     /// The wire name → variant mapping. `None` means "not a module this
     /// phase knows about" — the caller's job is to warn and skip, not to
     /// treat that as a fatal parse error (see the module doc comment's
@@ -262,16 +267,14 @@ impl MarkSource {
     }
 }
 
-/// Which glyph heads the Claude Code module's session-dot row, chosen by
+/// Which glyph stands for a Claude Code session in the AI island, chosen by
 /// the top-level `claude-icon = "…"` key. A closed two-value set (like
 /// `style`/`edge`, unlike `mark`'s open `file:` form): both glyphs are
 /// embedded brand assets (`crate::icons::Icon::{Anthropic, ClaudeCode}`),
 /// and a user SVG here would be a third brand where the design language
 /// wants a known mark — anyone who feels strongly can still ask for the
-/// knob to grow a `file:` form later. Consumed by
-/// `modules::claude::ClaudeCode`, which stores one of these at boot and
-/// switches on it in `view` — the same "config picks, module renders" split
-/// as [`MarkSource`].
+/// knob to grow a `file:` form later. `main.rs`'s `Panel::agent_sessions` reads
+/// it on every render, so a change needs no hand-over to a module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ClaudeIcon {
     /// `claude-icon = "anthropic"` — the Anthropic "A" mark. Also the
@@ -288,6 +291,32 @@ impl ClaudeIcon {
         match value {
             "anthropic" => Some(Self::Anthropic),
             "claude-code" => Some(Self::ClaudeCode),
+            _ => None,
+        }
+    }
+}
+
+/// How the AI island shows a session's status, chosen by the top-level
+/// `ai-style = "…"` key. A closed set, like `claude-icon`. The three looks are
+/// libmidgard's (style guide §3, "Agent icons"); `modules::agents` draws them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AiStyle {
+    /// `ai-style = "tint"` — the agent's icon in the status color. The default.
+    #[default]
+    Tint,
+    /// `ai-style = "badge"` — a plain icon with a small status dot on its
+    /// corner.
+    Badge,
+    /// `ai-style = "tile"` — the icon on a square filled with the status color.
+    Tile,
+}
+
+impl AiStyle {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "tint" => Some(Self::Tint),
+            "badge" => Some(Self::Badge),
+            "tile" => Some(Self::Tile),
             _ => None,
         }
     }
@@ -468,9 +497,11 @@ pub struct PanelConfig {
     /// glyph the panel always drew before this knob existed). Resolved at
     /// parse time, same as `mark` above.
     pub launcher: Option<String>,
-    /// Which glyph the Claude Code module leads its dot row with — see
+    /// Which glyph stands for a Claude Code session in the AI island — see
     /// [`ClaudeIcon`].
     pub claude_icon: ClaudeIcon,
+    /// How the AI island shows a session's status — see [`AiStyle`].
+    pub ai_style: AiStyle,
     /// The focused-window-title module's own knobs — see
     /// [`WindowTitleConfig`]. A *table* rather than two top-level keys
     /// because both knobs belong to one module, and because that is the
@@ -487,12 +518,10 @@ impl Default for PanelConfig {
     /// "Media is a status glyph" — and heads the cluster, ahead of
     /// volume; Bluetooth sits with the other radios, immediately after
     /// Wi-Fi; `claude`, `antigravity` and `tray` close the region — and
-    /// `main.rs` renders those three as standalone groups *beside* the status
-    /// cluster rather than inside it, see `Panel::bar_view`'s right-region
-    /// split, decided 2026-08-01 and extended 2026-08-14: the Claude Code
-    /// dots are their own island, the Antigravity dots another immediately
-    /// right of them, both left of the tray — and `notifications`, added
-    /// 2026-09-05, closes the list as the fourth such group at the very
+    /// `main.rs` renders them as standalone groups *beside* the status
+    /// cluster rather than inside it, see `Panel::right_region_split`: the
+    /// first two names share one AI island, left of the tray — and
+    /// `notifications` closes the list as a group of its own at the very
     /// trailing end). Top edge, ledger style, the
     /// built-in Mannaz mark
     /// clicking through to `fuzzel` ([`DEFAULT_LAUNCHER`]). This is
@@ -523,12 +552,38 @@ impl Default for PanelConfig {
             mark: MarkSource::BuiltinMannaz,
             launcher: Some(DEFAULT_LAUNCHER.to_string()),
             claude_icon: ClaudeIcon::Anthropic,
+            ai_style: AiStyle::Tint,
             window_title: WindowTitleConfig::default(),
         }
     }
 }
 
 impl PanelConfig {
+    /// Whether `name` is in any of the three module lists. For the agents this
+    /// is the whole question of who appears in the AI island.
+    pub fn lists(&self, name: ModuleName) -> bool {
+        [&self.left, &self.center, &self.right]
+            .iter()
+            .any(|list| list.contains(&name))
+    }
+
+    /// The left, center and right module lists as they are laid out: the first
+    /// agent name of all three keeps its place, which becomes the AI island's,
+    /// and later agent names are dropped. That is what makes it one island
+    /// however the lists are written.
+    pub fn regions(&self) -> [Vec<ModuleName>; 3] {
+        let mut placed = false;
+        // Teaching note: `mem::replace` stores `true` and hands back what was
+        // there before, so only the first agent name sees `false`. `map` on an
+        // array runs left to right, which is the order that decides the place.
+        [&self.left, &self.center, &self.right].map(|list| {
+            list.iter()
+                .copied()
+                .filter(|name| !name.is_agent() || !std::mem::replace(&mut placed, true))
+                .collect()
+        })
+    }
+
     /// The height (logical pixels) the bar's layer-shell surface and
     /// exclusive zone should use: the `height` knob if set, otherwise
     /// `theme.sizes.panel_bar` — today's hardcoded value.
@@ -658,6 +713,7 @@ impl PanelSettings {
             launcher: read_launcher(table, warn),
             claude_icon: read_choice(table, "claude-icon", ClaudeIcon::parse, warn)
                 .unwrap_or_default(),
+            ai_style: read_choice(table, "ai-style", AiStyle::parse, warn).unwrap_or_default(),
             window_title: read_window_title(table, warn),
         };
         PanelSettings { config, warnings }
@@ -1230,6 +1286,7 @@ mod tests {
             mark = "builtin:notch"
             launcher = "wofi --show drun"
             claude-icon = "claude-code"
+            ai-style = "tile"
 
             [window-title]
             max-chars = 24
@@ -1267,6 +1324,7 @@ mod tests {
         assert_eq!(config.mark, MarkSource::BuiltinNotch);
         assert_eq!(config.launcher, Some("wofi --show drun".to_string()));
         assert_eq!(config.claude_icon, ClaudeIcon::ClaudeCode);
+        assert_eq!(config.ai_style, AiStyle::Tile);
         assert_eq!(
             config.window_title,
             WindowTitleConfig {
@@ -1370,6 +1428,8 @@ mod tests {
             ("mark = \"builtin:bogus\"", "mark"),
             ("launcher = 7", "launcher"),
             ("claude-icon = \"clod\"", "claude-icon"),
+            ("ai-style = \"dots\"", "ai-style"),
+            ("ai-style = 1", "ai-style"),
             ("window-title = 5", "window-title"),
             ("window-title.max-chars = 0", "max-chars"),
             ("height = 99999999999999999999", "height"),
@@ -1679,6 +1739,56 @@ mod tests {
 
         let typo = parse(r#"claude-icon = "clod""#);
         assert_eq!(typo.claude_icon, ClaudeIcon::Anthropic);
+    }
+
+    /// The three looks, and the default for a config that says nothing.
+    #[test]
+    fn ai_style_takes_tint_badge_and_tile() {
+        for (toml, expected) in [
+            ("", AiStyle::Tint),
+            ("ai-style = \"tint\"", AiStyle::Tint),
+            ("ai-style = \"badge\"", AiStyle::Badge),
+            ("ai-style = \"tile\"", AiStyle::Tile),
+        ] {
+            assert_eq!(parse(toml).ai_style, expected, "{toml:?}");
+        }
+    }
+
+    /// The agents share one island, so only the first agent name in the three
+    /// lists keeps a place. Every other module stays where it was.
+    #[test]
+    fn the_first_agent_name_holds_the_place_of_the_ai_island() {
+        use ModuleName::{Antigravity, Battery, Claude, Clock, Mark, Tray};
+        let regions = |left: &[ModuleName], center: &[ModuleName], right: &[ModuleName]| {
+            PanelConfig {
+                left: left.to_vec(),
+                center: center.to_vec(),
+                right: right.to_vec(),
+                ..PanelConfig::default()
+            }
+            .regions()
+        };
+
+        assert_eq!(
+            regions(&[Mark], &[Clock], &[Battery, Antigravity, Claude, Tray]),
+            [vec![Mark], vec![Clock], vec![Battery, Antigravity, Tray]]
+        );
+        assert_eq!(
+            regions(&[Mark, Claude], &[Clock], &[Antigravity, Battery]),
+            [vec![Mark, Claude], vec![Clock], vec![Battery]]
+        );
+        assert_eq!(
+            regions(&[Mark], &[Clock], &[Battery]),
+            [vec![Mark], vec![Clock], vec![Battery]]
+        );
+    }
+
+    #[test]
+    fn a_module_is_listed_wherever_its_name_stands() {
+        let config = parse("left = [\"claude\"]\ncenter = []\nright = [\"tray\"]");
+        assert!(config.lists(ModuleName::Claude));
+        assert!(config.lists(ModuleName::Tray));
+        assert!(!config.lists(ModuleName::Antigravity));
     }
 
     /// `launcher`'s three shapes: absent → `DEFAULT_LAUNCHER`, `"none"` →

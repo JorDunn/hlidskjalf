@@ -1,5 +1,9 @@
-//! The Claude Code session semaphore: one status dot per live session, fed
-//! by hooks broadcasting D-Bus signals.
+//! The Claude Code sessions: what each live session is doing, fed by hooks
+//! broadcasting D-Bus signals.
+//!
+//! This module listens and keeps the list. It has no view of its own: the
+//! sessions appear in the AI island beside the other agent's, drawn by
+//! `modules::agents`, and as rows in the island's popover.
 //!
 //! Every other zbus module so far (`battery`, `network`, `media`) talks to a
 //! *service*: something sitting on the bus, advertising properties, that we
@@ -58,7 +62,7 @@
 //!   stateless and re-broadcasts on every statusline refresh, and an
 //!   idempotent "overwrite with the latest" fold is what makes that
 //!   harmless. Shown only in the usage popover ([`popovers::
-//!   claude_usage`]); the bar's dot row never renders it.
+//!   claude_usage`]); the bar never renders it.
 //!
 //! # The fold (state, not a snapshot — same shape as `columns.rs`)
 //!
@@ -71,8 +75,8 @@
 //! has nothing left to report, which is the same "not tracked" state as a
 //! session this module has never heard from.
 //!
-//! Teaching note (why a `Vec`, not a `HashMap`): the dots are *positional* —
-//! Jordan reads "the third dot went red" — so the row has to be stable
+//! Teaching note (why a `Vec`, not a `HashMap`): the icons are *positional* —
+//! Jordan reads "the third one went red" — so the row has to be stable
 //! across status changes. A `HashMap` has no order at all (its iteration
 //! order is deliberately randomized per process), so a status change would
 //! be free to shuffle the whole row. [`Sessions`] is therefore a plain
@@ -81,30 +85,6 @@
 //! scan by id is the lookup, which is the right call at this size — Jordan
 //! runs a handful of sessions, not thousands, and a `Vec` scan of ten
 //! entries beats a hash of one string.
-//!
-//! # Render: one dot per session, five colors, two of them breathing
-//!
-//! Each tracked session draws one `sizes.dash_height` circle through
-//! [`style::container::status_dot`] — the same geometry vocabulary as
-//! `columns.rs`'s dashes, deliberately, so the two readouts look like
-//! relatives rather than two unrelated inventions. The color comes from the
-//! theme's [`SessionStatus`] (amber = working, violet = subagents, red =
-//! attention, blue = done, green = idle).
-//!
-//! **This is the panel's documented exception to "three colors, never a
-//! fourth"** (Jordan's decision, 2026-07-31; the theme states its scope in
-//! `status_dot`'s own docs). Five mutually exclusive states have to be told
-//! apart at a glance, at 16 px, with no text — ivory-vs-terracotta cannot
-//! carry that. The exception is scoped to these semaphore dots: the status
-//! hues never fill a control, a pill, a border, or any text elsewhere.
-//!
-//! The two "still running" states breathe — their fill alpha follows
-//! `midgard::motion::breath`, between `motion.breathe.floor` and 1.0 once per
-//! `motion.breathe.period` ms — and the three settled states are steady. That
-//! split is itself information: **movement on the bar always means work in
-//! progress.** See [`breathes`] for the predicate, and
-//! [`ClaudeCode::subscription`] for the animation timer and why it is
-//! allowed to exist at all.
 //!
 //! # The stale-session quirk (accepted, v0.2)
 //!
@@ -118,33 +98,25 @@
 //! attempts while disconnected, never ticks while healthy, and a TTL sweep
 //! has no equivalent "only while unhealthy" excuse: it would have to wake
 //! up on a schedule regardless of whether anything changed. (The breath
-//! timer below is *not* a counter-example: it is sanctioned, purely
-//! cosmetic, and gated on there being something to animate — see
-//! [`ClaudeCode::subscription`].) So this module doesn't add a sweep.
+//! timer in `modules::agents` is *not* a counter-example: it is sanctioned,
+//! purely cosmetic, and runs only while there is something to animate.) So
+//! this module doesn't add a sweep.
 //!
 //! A linger is now more visible than it was in the aggregate-pill design —
-//! an orphaned session leaves a dot on the bar rather than inflating a
+//! an orphaned session leaves an icon on the bar rather than inflating a
 //! count — but it is still cosmetic, and it self-heals the next time that
 //! same `session_id` reports any status, including `"ended"`. Session ids
 //! are UUIDs and are never reused, so a genuinely orphaned entry otherwise
 //! only clears on panel restart. Flagged for the handoff, not fixed here.
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use iced::futures::channel::mpsc;
 use iced::futures::stream::StreamExt;
 use iced::futures::{SinkExt, Stream};
-use iced::time::Instant;
-use iced::widget::{container, row, Space};
-use iced::{Element, Subscription};
-use midgard::convert::ColorExt;
+use iced::Subscription;
 use midgard::style::container::SessionStatus;
-use midgard::{motion, style, Chrome, Theme};
 use zbus::{Connection, MatchRule, MessageStream};
-
-use crate::config::ClaudeIcon;
-use crate::icons::{self, Icon};
 
 /// The Claude Code module's own message type (Stage 7's per-module refactor
 /// — see `modules::clock::Message` for the full teaching note). `main.rs`
@@ -161,13 +133,6 @@ pub enum Message {
     /// the whole picture on its own (one account-wide snapshot, no fold),
     /// so applying it is a plain overwrite: newest signal wins.
     UsageUpdated(Usage),
-    /// One frame of the breathing animation. Carries the tick's own
-    /// [`Instant`] rather than being a unit variant like
-    /// `clock::Message::Tick`: the phase is derived from *when* the tick
-    /// happened, and taking that from the runtime's own timer means the
-    /// module never reads a clock of its own (which would make
-    /// [`ClaudeCode::update`] untestable and non-deterministic).
-    Tick(Instant),
 }
 
 /// The object path `emit.sh` targets and this module listens on. Not a
@@ -199,27 +164,13 @@ const STATUS_MEMBER: &str = "StatusChanged";
 /// `session_id`.
 const USAGE_MEMBER: &str = "UsageChanged";
 
-/// How often the breathing animation is redrawn while it is running.
-///
-/// A **frame budget, not a design token** — which is why it lives here as a
-/// named constant rather than in libmidgard (the theme owns the breath's
-/// *duration* and *depth*, `motion.breathe` and `motion.breathe.floor`;
-/// how finely the panel samples that curve is the panel's business, the same
-/// way `columns.rs`'s `MAX_FULL_DASHES` is a panel-side count rather than a
-/// theme size). 100 ms is roughly a twenty-fourth of the 2400 ms cycle,
-/// which is far more than enough for a 16 px dot fading between two alphas:
-/// the eye reads the *rate* of a slow fade, not its step count, and a
-/// coarser sampling here costs nothing visually while waking the runtime an
-/// order of magnitude less often than a 60 fps redraw would.
-const BREATH_TICK: Duration = Duration::from_millis(100);
-
 /// One tracked session: the id the hook reports it under, and its last
 /// known state.
 ///
-/// [`SessionStatus`] is libmidgard's own enum ([`style::container::status_dot`]
-/// takes it), deliberately reused rather than mirrored locally — exactly as
+/// [`SessionStatus`] is libmidgard's own enum (its agent looks and its status
+/// dot take it), deliberately reused rather than mirrored locally — exactly as
 /// `columns.rs` reuses `DashState`. The theme is the authority on what
-/// states a semaphore dot can be in, and a parallel enum here would be one
+/// states a session can be in, and a parallel enum here would be one
 /// more thing to keep in sync.
 ///
 /// `"ended"` has no variant in it — it doesn't produce a status, it removes
@@ -322,10 +273,17 @@ impl Sessions {
         }
     }
 
-    /// Drops a session entirely — its dot disappears and everything to its
+    /// Drops a session entirely — its icon disappears and everything to its
     /// right shifts left. Removing an id that isn't tracked is a no-op.
     fn remove(&mut self, id: &str) {
         self.entries.retain(|session| session.id != id);
+    }
+
+    /// Seeds one entry directly: test-only, for tests in other modules that
+    /// need a populated list (the fields are private).
+    #[cfg(test)]
+    pub(crate) fn seed(&mut self, id: &str, status: SessionStatus) {
+        self.set(id.to_string(), status, None);
     }
 
     /// The tracked status of a session, if any — [`fold`]'s
@@ -338,36 +296,17 @@ impl Sessions {
             .find(|session| session.id == id)
             .map(|session| session.status)
     }
-
-    fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    /// Whether anything in the row wants the animation timer running — the
-    /// gate [`ClaudeCode::subscription`] consults. `false` for an empty
-    /// list, so a panel with no sessions runs no timer at all.
-    fn any_breathing(&self) -> bool {
-        self.entries.iter().any(|session| breathes(session.status))
-    }
 }
 
-/// Claude Code module state: the last session list the worker pushed, plus
-/// the two fields that drive the breathing animation.
+/// Claude Code module state: the last session list and the last rate-limit
+/// snapshot the worker pushed.
 ///
 /// Unlike `Battery`/`Network`, there's no separate `present` flag: an empty
 /// session list already means "render nothing," whatever the reason (no
-/// signal ever received, or every session ended cleanly). Note that —
-/// unlike the pill this replaced — *settled* sessions still render: a blue
-/// "done" or green "idle" dot is information Jordan asked for, so only a
-/// genuinely empty list draws nothing.
+/// signal ever received, or every session ended cleanly). *Settled* sessions
+/// still render: a "done" or "idle" icon is information Jordan asked for.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ClaudeCode {
-    /// Which brand mark heads the dot row — the `claude-icon` knob from
-    /// `config.toml`, resolved at boot ([`ClaudeCode::new`]) and swapped in
-    /// place on a live config reload ([`ClaudeCode::set_icon`]). The
-    /// same "config picks, module renders" split as `modules::mark`'s
-    /// `source` field; defaults to the Anthropic mark.
-    icon: ClaudeIcon,
     /// The row, in first-seen order.
     sessions: Sessions,
     /// The last rate-limit snapshot the worker pushed, if any ever arrived
@@ -377,49 +316,9 @@ pub struct ClaudeCode {
     /// yet renders nothing" contract the session list follows: a Claude
     /// Code config with no statusline wired simply never populates this.
     usage: Option<Usage>,
-    /// When the current run of breathing started. `None` while nothing is
-    /// animating; set from the first [`Message::Tick`] after the timer
-    /// starts, and cleared again when the last breathing session settles so
-    /// the next run begins from a fresh, dim phase rather than resuming
-    /// mid-fade.
-    ///
-    /// Teaching note (why an epoch rather than an accumulator): the obvious
-    /// implementation — `phase += tick_interval` every frame, wrapped into
-    /// range — accumulates the error of every single tick, and a timer that
-    /// fires a millisecond late (which every OS timer does) drifts a little
-    /// further out of step forever. Storing the instant the run *started*
-    /// and subtracting means each frame's phase is computed from scratch
-    /// against real elapsed time, so a late or dropped tick costs that one
-    /// frame and nothing after it.
-    breath_epoch: Option<Instant>,
-    /// How long the current breathing run has been going, as of the last
-    /// tick. Turned into an opacity at render time by `motion::breath`,
-    /// which needs the theme, and that is only in hand inside
-    /// [`ClaudeCode::view`].
-    breath_elapsed: Duration,
 }
 
 impl ClaudeCode {
-    /// Boot-time construction: `main.rs`'s `Panel::new` hands over the
-    /// config's `claude-icon` choice, exactly as it hands `Mark::new` the
-    /// `mark` source. Everything else starts at its default (no sessions,
-    /// no breath running).
-    pub fn new(icon: ClaudeIcon) -> Self {
-        Self {
-            icon,
-            ..Self::default()
-        }
-    }
-
-    /// Swap the brand mark on a live config reload, keeping everything the
-    /// signals built up — the session list, the usage snapshot, and the
-    /// breathing run's phase. `main.rs`'s reload arm calls this instead of
-    /// rebuilding with [`Self::new`], which would empty the dot row until
-    /// the next `StatusChanged` signal happened to arrive.
-    pub fn set_icon(&mut self, icon: ClaudeIcon) {
-        self.icon = icon;
-    }
-
     /// Folds one of this module's messages into its state. `main.rs`'s
     /// `Panel::update` unwraps the outer `Message::ClaudeCode(..)` and
     /// hands the inner value straight here, so all of this module's
@@ -429,53 +328,21 @@ impl ClaudeCode {
         match message {
             Message::Updated(sessions) => {
                 self.sessions = sessions;
-                // Nothing left to animate: drop the epoch so the timer's
-                // next run starts from phase 0 (the dim end) instead of
-                // resuming wherever the previous run happened to stop.
-                // Harmless either way — the subscription has already gone
-                // quiet — but it keeps the state honest.
-                if !self.sessions.any_breathing() {
-                    self.breath_epoch = None;
-                    self.breath_elapsed = Duration::ZERO;
-                }
             }
             // Newest snapshot wins, unconditionally — the emitter is
             // stateless and rebroadcasts on every statusline refresh, so
             // this arm has to be an idempotent overwrite (see the module
-            // doc comment's schema section). It deliberately doesn't touch
-            // the breath state: usage is popover data, not bar animation.
+            // doc comment's schema section).
             Message::UsageUpdated(usage) => self.usage = Some(usage),
-            Message::Tick(now) => {
-                // `get_or_insert` is what makes the *first* tick of a run
-                // establish the epoch: no separate "start the animation"
-                // message is needed, because the first frame after the
-                // subscription starts is exactly the moment the run began.
-                let epoch = *self.breath_epoch.get_or_insert(now);
-                // `saturating_duration_since` rather than `now - epoch`:
-                // subtracting `Instant`s panics if the result would be
-                // negative, and while the runtime's timer should never hand
-                // us a tick older than the epoch, a panic on the UI thread
-                // is not the way to find out otherwise.
-                self.breath_elapsed = now.saturating_duration_since(epoch);
-            }
         }
     }
 
-    /// Whether this module would draw anything right now — the presence
-    /// question `Panel::island_view` asks before spending an island pill on
-    /// a module. Asks the same emptiness as `view`'s early return, so the
-    /// two cannot drift apart.
-    pub fn is_present(&self) -> bool {
-        !self.sessions.is_empty()
+    /// The status of every tracked session, in first-seen order: what
+    /// `modules::agents` draws. Empty means this agent has nothing on the bar.
+    pub fn statuses(&self) -> impl Iterator<Item = SessionStatus> + '_ {
+        self.sessions.entries.iter().map(|session| session.status)
     }
 
-    /// One usage-popover row request per tracked session, in row order:
-    /// the id, its current dot, and the transcript file to sum usage from
-    /// (`None` renders as that row's quiet "no usage data" state). Snapshot
-    /// semantics — `popovers::claude_usage`'s fetch task owns the returned
-    /// values, so a session list that changes while the read is in flight
-    /// simply makes the popover show the moment the click happened, which
-    /// is what a click-driven readout should do.
     /// The last rate-limit snapshot, for the usage popover — a copy, not a
     /// borrow, for the same detached-render reason as [`Self::
     /// usage_targets`]'s owned values. `None` means no `UsageChanged`
@@ -485,6 +352,13 @@ impl ClaudeCode {
         self.usage
     }
 
+    /// One usage-popover row request per tracked session, in row order:
+    /// the id, its current dot, and the transcript file to sum usage from
+    /// (`None` renders as that row's quiet "no usage data" state). Snapshot
+    /// semantics — `popovers::claude_usage`'s fetch task owns the returned
+    /// values, so a session list that changes while the read is in flight
+    /// simply makes the popover show the moment the click happened, which
+    /// is what a click-driven readout should do.
     pub fn usage_targets(&self) -> Vec<UsageTarget> {
         self.sessions
             .entries
@@ -497,149 +371,12 @@ impl ClaudeCode {
             .collect()
     }
 
-    /// The fill alpha of one dot: the library's breathing curve for a
-    /// running status, full for a settled one.
-    ///
-    /// `motion::breath` follows `motion.breathe`, which the theme resolver
-    /// has already swapped for the gentler curve under reduced motion, so
-    /// there is nothing to check here: the dots keep breathing either way.
-    /// Every dot reads the same elapsed time, so the row pulses together.
-    fn dot_opacity(&self, theme: &Theme, status: SessionStatus) -> f32 {
-        if breathes(status) {
-            motion::breath(theme, self.breath_elapsed)
-        } else {
-            1.0
-        }
-    }
-
-    /// Renders the module's glyph and the dot row — or nothing at all when
-    /// no session is tracked (`Space::new()` with no size is a zero-area
-    /// widget — the region simply closes up around it).
-    ///
-    /// The leading brand mark (2026-08-01, alongside the usage popover;
-    /// [`Icon::Anthropic`] by default, [`Icon::ClaudeCode`] via the
-    /// `claude-icon` knob — see [`ClaudeIcon`]) is a bare ivory bar icon,
-    /// exactly like `network`/`battery`'s glyphs: `icon_bar`-sized,
-    /// `text.primary`, steady — it never breathes and never takes a
-    /// status color; the dots alone carry state.
-    /// It is what makes the row read as *Claude Code's* dots now that the
-    /// module sits in its own group beside the status cluster, and it is
-    /// the visible face of the usage-popover trigger `main.rs` wraps this
-    /// view in (the module itself stays click-ignorant, like every module).
-    ///
-    /// Built exactly like `columns.rs`'s dash strip, deliberately: a
-    /// `container` draws its background across its own bounds, so the dot
-    /// *is* the container and the zero-area `Space` is just the child it
-    /// needs to have. `sizes.dash_height` square plus `status_dot`'s
-    /// `radius.indicator` closes it into a circle, and the row is spaced with the
-    /// same `sizes.dash_gap` the minimap uses. Every value is a token; the
-    /// only number this module contributes is the breath opacity, which is
-    /// an animation phase rather than a color or a size.
-    ///
-    /// Not a `canvas`: hand-drawing the dots would mean reaching for raw
-    /// `Color` values, which is precisely the local restyling CLAUDE.md
-    /// forbids.
-    pub fn view(&self, theme: &Theme) -> Element<'_, Message> {
-        if self.sessions.is_empty() {
-            return Space::new().into();
-        }
-
-        let dots = self.sessions.entries.iter().map(|session| {
-            container(Space::new())
-                .width(theme.sizes.dash_height)
-                .height(theme.sizes.dash_height)
-                .style(style::container::status_dot(
-                    theme,
-                    Chrome::Shell,
-                    session.status,
-                    self.dot_opacity(theme, session.status),
-                ))
-                .into()
-        });
-
-        // The function form of `row` (not the `row!` macro) because the
-        // children are a runtime-length iterator, not a fixed list. The
-        // dots keep their own `dash_gap` rhythm; the glyph sits a
-        // `bar_icon_gap` ahead of them, the same icon-to-content gap the
-        // other bare status readouts use.
-        let glyph = match self.icon {
-            ClaudeIcon::Anthropic => Icon::Anthropic,
-            ClaudeIcon::ClaudeCode => Icon::ClaudeCode,
-        };
-
-        iced::widget::row![
-            icons::icon(
-                glyph,
-                theme.sizes.icon_bar,
-                theme.ground(Chrome::Shell).text.primary.into_iced(),
-            ),
-            row(dots)
-                .spacing(theme.sizes.dash_gap)
-                .align_y(iced::Center),
-        ]
-        .spacing(theme.sizes.bar_icon_gap)
-        .align_y(iced::Center)
-        .into()
-    }
-
-    /// The Claude Code signal feed, plus — only while something is actually
-    /// breathing — the animation timer.
-    ///
-    /// **Teaching note (the sanctioned exception to "nothing ticks faster
-    /// than the clock").** CLAUDE.md's architecture rule is that every
-    /// module maps to a signal and never to a poll; the clock's
-    /// once-a-minute tick is the fastest thing on the bar. Jordan
-    /// explicitly sanctioned this animation on 2026-07-31, and it is an
-    /// exception on purpose, with a boundary:
-    ///
-    /// - It is **not a poll.** A poll asks a source "has anything changed?"
-    ///   on a schedule. This timer asks nothing and reads nothing — the
-    ///   session *state* still arrives only by D-Bus signal. The timer only
-    ///   advances an opacity that is, by definition, a function of time.
-    ///   That is the same distinction that lets `columns.rs` and `volume.rs`
-    ///   sleep between reconnect attempts without breaking the rule.
-    /// - It is **gated.** The `iced::time::every` subscription exists only
-    ///   while at least one session is `Working` or `Subagents` (see
-    ///   [`Sessions::any_breathing`]); with a settled row — or no sessions
-    ///   at all, which is the overwhelmingly common case — this returns the
-    ///   bus worker alone and the panel is fully idle again. An always-on
-    ///   10 Hz timer would be the poll the rule forbids, wearing an
-    ///   animation's clothes.
-    ///
-    /// Teaching note (subscription identity): iced recomputes
-    /// `Panel::subscription` after every message and diffs the result.
-    /// `Subscription::run(claude_code_stream)` keys on the *fn pointer*, so
-    /// the bus worker is spawned once and survives every recomputation —
-    /// including the ones where the branch below adds or drops the timer
-    /// beside it (see `battery.rs`'s `subscription` for the full note).
-    /// `iced::time::every` keys on its `Duration`, which is a constant here,
-    /// so the timer likewise isn't restarted by unrelated messages; it is
-    /// created when the gate opens and torn down when it closes, which is
-    /// exactly the lifecycle wanted.
+    /// The signal feed. `Subscription::run` keys on the *function pointer*, so
+    /// the worker is started once and survives every recomputation of
+    /// `Panel::subscription`, and the two agents' workers are two different
+    /// subscriptions although their bodies are nearly the same.
     pub fn subscription(&self) -> Subscription<Message> {
-        let worker = Subscription::run(claude_code_stream);
-
-        if !self.sessions.any_breathing() {
-            return worker;
-        }
-
-        Subscription::batch([worker, iced::time::every(BREATH_TICK).map(Message::Tick)])
-    }
-}
-
-/// Whether a status animates. The two "still running" states breathe; the
-/// three settled ones are steady — movement on the bar always means work in
-/// progress (see the module doc comment).
-///
-/// A free function rather than a method because [`SessionStatus`] is
-/// libmidgard's type, not this crate's: Rust's orphan rule means only the
-/// defining crate may add inherent impls to it. Exhaustive `match` (no `_`
-/// arm) on purpose — a sixth status added to the theme becomes a compile
-/// error here, which is the only place that would otherwise silently guess.
-fn breathes(status: SessionStatus) -> bool {
-    match status {
-        SessionStatus::Working | SessionStatus::Subagents => true,
-        SessionStatus::Attention | SessionStatus::Done | SessionStatus::Idle => false,
+        Subscription::run(claude_code_stream)
     }
 }
 
@@ -801,9 +538,7 @@ async fn watch_claude_code(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
     // doesn't wake the UI for a no-op. Not load-bearing the way
     // `columns.rs`'s dedupe is (there's no property-cache warm-fire or
     // title-spam source here to suppress) — just free correctness reusing
-    // a pattern this crate already has. It matters slightly more now than
-    // it did for the old pill: a redundant `Updated` would re-enter
-    // `ClaudeCode::update`, and the gate there resets the breath epoch.
+    // a pattern this crate already has.
     let mut last_sent: Option<Sessions> = None;
     // The usage snapshot's own dedupe, and here it *is* load-bearing:
     // `statusline.sh` re-emits on every statusline refresh (throttled to
@@ -887,7 +622,7 @@ async fn watch_claude_code(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
     // (rather than an error the wrapper would turn into a default-state
     // send) matches `battery`/`network`'s "worker ends quietly" contract
     // for this same case. The one accepted cost: if this ever happens with
-    // dots on screen, they linger until the panel restarts — a second,
+    // sessions on screen, they linger until the panel restarts — a second,
     // rarer flavor of the stale-session quirk the module doc comment
     // already flags. (The breath subscription keeps running in that case
     // too, which is the one place the animation outlives its source; it
@@ -898,8 +633,6 @@ async fn watch_claude_code(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iced::advanced::subscription::into_recipes;
-    use midgard::theme::{Mode, ResolveOptions, ThemeFile, INDEX_TOML};
 
     /// These are broadcast signals: a name that differs by one character
     /// fails silently, so both halves are pinned here.
@@ -986,14 +719,14 @@ mod tests {
         assert_eq!(ids(&sessions), vec!["a"]);
 
         fold(&mut sessions, "a".to_string(), "ended");
-        assert!(sessions.is_empty());
+        assert!(sessions.entries.is_empty());
     }
 
     #[test]
     fn fold_ending_an_unknown_session_is_a_no_op() {
         let mut sessions = Sessions::default();
         fold(&mut sessions, "never-seen".to_string(), "ended");
-        assert!(sessions.is_empty());
+        assert!(sessions.entries.is_empty());
     }
 
     #[test]
@@ -1003,7 +736,7 @@ mod tests {
         // doesn't know: the session is left untracked rather than getting
         // a guessed-at dot color.
         fold(&mut sessions, "a".to_string(), "compacting");
-        assert!(sessions.is_empty());
+        assert!(sessions.entries.is_empty());
 
         // Same, but for an already-tracked session: the last known-good
         // status survives rather than being clobbered.
@@ -1052,7 +785,7 @@ mod tests {
     fn fold_subagent_done_for_an_unknown_session_creates_no_entry() {
         let mut sessions = Sessions::default();
         fold(&mut sessions, "never-seen".to_string(), "subagent-done");
-        assert!(sessions.is_empty());
+        assert!(sessions.entries.is_empty());
     }
 
     #[test]
@@ -1214,7 +947,7 @@ mod tests {
     #[test]
     fn usage_alone_does_not_put_the_module_on_the_bar() {
         // Rate limits are popover data: a snapshot with no tracked
-        // sessions must not conjure the dot row (or its trigger) into
+        // sessions must not conjure the island (or its trigger) into
         // existence.
         let mut claude = ClaudeCode::default();
         claude.update(Message::UsageUpdated(Usage {
@@ -1227,7 +960,7 @@ mod tests {
                 resets_at: 200,
             },
         }));
-        assert!(!claude.is_present());
+        assert!(claude.statuses().next().is_none());
     }
 
     // -- ordering ----------------------------------------------------------
@@ -1286,13 +1019,13 @@ mod tests {
         // The behavioral break from the old aggregate pill: `done` and
         // `idle` used to reduce to "show nothing". They are dots now.
         let mut claude = ClaudeCode::default();
-        assert!(!claude.is_present());
+        assert!(claude.statuses().next().is_none());
 
         let mut sessions = Sessions::default();
         fold(&mut sessions, "a".to_string(), "idle");
         fold(&mut sessions, "b".to_string(), "done");
         claude.update(Message::Updated(sessions));
-        assert!(claude.is_present());
+        assert!(claude.statuses().next().is_some());
     }
 
     #[test]
@@ -1301,203 +1034,10 @@ mod tests {
         let mut sessions = Sessions::default();
         fold(&mut sessions, "a".to_string(), "working");
         claude.update(Message::Updated(sessions.clone()));
-        assert!(claude.is_present());
+        assert!(claude.statuses().next().is_some());
 
         fold(&mut sessions, "a".to_string(), "ended");
         claude.update(Message::Updated(sessions));
-        assert!(!claude.is_present());
-    }
-
-    // -- the breath gate ---------------------------------------------------
-
-    #[test]
-    fn only_the_running_states_breathe() {
-        assert!(breathes(SessionStatus::Working));
-        assert!(breathes(SessionStatus::Subagents));
-        assert!(!breathes(SessionStatus::Attention));
-        assert!(!breathes(SessionStatus::Done));
-        assert!(!breathes(SessionStatus::Idle));
-    }
-
-    #[test]
-    fn the_timer_is_gated_on_a_running_session() {
-        let mut sessions = Sessions::default();
-        // Nothing tracked at all — the overwhelmingly common case, and the
-        // one where an ungated timer would be an outright poll.
-        assert!(!sessions.any_breathing());
-
-        // A row of settled dots is still steady: colored, but no animation.
-        fold(&mut sessions, "a".to_string(), "attention");
-        fold(&mut sessions, "b".to_string(), "done");
-        fold(&mut sessions, "c".to_string(), "idle");
-        assert!(!sessions.any_breathing());
-
-        // One working session anywhere in the row opens the gate.
-        fold(&mut sessions, "d".to_string(), "working");
-        assert!(sessions.any_breathing());
-
-        // As does a subagent run, on its own.
-        fold(&mut sessions, "d".to_string(), "subagent");
-        assert!(sessions.any_breathing());
-
-        // And it closes again the moment that session settles.
-        fold(&mut sessions, "d".to_string(), "done");
-        assert!(!sessions.any_breathing());
-    }
-
-    #[test]
-    fn the_timer_runs_only_while_a_running_dot_is_on_screen() {
-        // One recipe is the bus worker alone; the second is the tick.
-        let recipes = |module: &ClaudeCode| into_recipes(module.subscription()).len();
-        let mut claude = ClaudeCode::default();
-        let mut sessions = Sessions::default();
-        assert_eq!(recipes(&claude), 1);
-
-        for (status, expected) in [
-            ("attention", 1),
-            ("done", 1),
-            ("idle", 1),
-            ("working", 2),
-            ("subagent", 2),
-            ("done", 1),
-        ] {
-            fold(&mut sessions, "a".to_string(), status);
-            claude.update(Message::Updated(sessions.clone()));
-            assert_eq!(recipes(&claude), expected, "status {status:?}");
-        }
-    }
-
-    // -- the dot opacity ---------------------------------------------------
-
-    /// The built-in theme, resolved with reduced motion on or off.
-    fn resolved_theme(reduce_motion: bool) -> Theme {
-        let file = ThemeFile::from_toml_str(INDEX_TOML).expect("the built-in theme parses");
-        Theme::resolve(
-            &file,
-            ResolveOptions {
-                mode: Mode::Dark,
-                reduce_motion,
-            },
-        )
-        .expect("the built-in theme resolves")
-    }
-
-    /// A module whose breathing run is `elapsed` old.
-    fn breathing_for(elapsed: Duration) -> ClaudeCode {
-        let mut claude = ClaudeCode::default();
-        let start = Instant::now();
-        claude.update(Message::Tick(start));
-        claude.update(Message::Tick(start + elapsed));
-        claude
-    }
-
-    #[test]
-    fn running_dots_breathe_with_reduced_motion_on_and_off() {
-        for reduce_motion in [false, true] {
-            let theme = resolved_theme(reduce_motion);
-            let half = Duration::from_millis(u64::from(theme.motion.breathe.period) / 2);
-            for status in [SessionStatus::Working, SessionStatus::Subagents] {
-                let dim = breathing_for(Duration::ZERO).dot_opacity(&theme, status);
-                let bright = breathing_for(half).dot_opacity(&theme, status);
-                assert!((dim - theme.motion.breathe.floor).abs() < 1e-6);
-                assert!((bright - 1.0).abs() < 1e-6);
-                assert!(
-                    dim < bright,
-                    "reduced motion {reduce_motion}: not breathing"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn reduced_motion_breathes_on_the_gentler_curve() {
-        let normal = resolved_theme(false);
-        let reduced = resolved_theme(true);
-        let at = |theme: &Theme| {
-            breathing_for(Duration::ZERO).dot_opacity(theme, SessionStatus::Working)
-        };
-        assert!(at(&reduced) > at(&normal));
-        assert!(reduced.motion.breathe.period > normal.motion.breathe.period);
-    }
-
-    #[test]
-    fn settled_dots_are_steady() {
-        let claude = breathing_for(Duration::ZERO);
-        for reduce_motion in [false, true] {
-            let theme = resolved_theme(reduce_motion);
-            for status in [
-                SessionStatus::Attention,
-                SessionStatus::Done,
-                SessionStatus::Idle,
-            ] {
-                assert_eq!(claude.dot_opacity(&theme, status), 1.0);
-            }
-        }
-    }
-
-    // -- the animation clock -----------------------------------------------
-
-    #[test]
-    fn the_first_tick_establishes_the_epoch() {
-        let mut claude = ClaudeCode::default();
-        let start = Instant::now();
-
-        claude.update(Message::Tick(start));
-        // The run has just begun: zero elapsed, phase 0, dot at its dimmest.
-        assert_eq!(claude.breath_elapsed, Duration::ZERO);
-
-        claude.update(Message::Tick(start + Duration::from_millis(600)));
-        assert_eq!(claude.breath_elapsed, Duration::from_millis(600));
-
-        // Elapsed is measured from the epoch, not accumulated per tick — a
-        // tick that arrives late (or after several were dropped) reports
-        // real elapsed time rather than a running total of tick intervals.
-        claude.update(Message::Tick(start + Duration::from_millis(5000)));
-        assert_eq!(claude.breath_elapsed, Duration::from_millis(5000));
-    }
-
-    #[test]
-    fn settling_resets_the_breath_so_the_next_run_starts_dim() {
-        let mut claude = ClaudeCode::default();
-        let start = Instant::now();
-
-        let mut sessions = Sessions::default();
-        fold(&mut sessions, "a".to_string(), "working");
-        claude.update(Message::Updated(sessions.clone()));
-        claude.update(Message::Tick(start));
-        claude.update(Message::Tick(start + Duration::from_millis(900)));
-        assert_eq!(claude.breath_elapsed, Duration::from_millis(900));
-
-        // The session finishes: nothing breathes, so the clock is put away.
-        fold(&mut sessions, "a".to_string(), "done");
-        claude.update(Message::Updated(sessions.clone()));
-        assert_eq!(claude.breath_epoch, None);
-        assert_eq!(claude.breath_elapsed, Duration::ZERO);
-
-        // A later run re-establishes its own epoch from its own first tick.
-        fold(&mut sessions, "a".to_string(), "working");
-        claude.update(Message::Updated(sessions));
-        let restart = start + Duration::from_secs(60);
-        claude.update(Message::Tick(restart));
-        assert_eq!(claude.breath_elapsed, Duration::ZERO);
-    }
-
-    #[test]
-    fn an_update_while_breathing_leaves_the_animation_alone() {
-        let mut claude = ClaudeCode::default();
-        let start = Instant::now();
-
-        let mut sessions = Sessions::default();
-        fold(&mut sessions, "a".to_string(), "working");
-        claude.update(Message::Updated(sessions.clone()));
-        claude.update(Message::Tick(start));
-        claude.update(Message::Tick(start + Duration::from_millis(900)));
-
-        // A second session joining must not restart the pulse mid-fade —
-        // the whole row breathes together, on one clock.
-        fold(&mut sessions, "b".to_string(), "subagent");
-        claude.update(Message::Updated(sessions));
-        assert_eq!(claude.breath_epoch, Some(start));
-        assert_eq!(claude.breath_elapsed, Duration::from_millis(900));
+        assert!(claude.statuses().next().is_none());
     }
 }

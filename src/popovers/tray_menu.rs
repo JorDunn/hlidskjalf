@@ -611,7 +611,7 @@ mod tests {
     use midgard::theme::Mode;
 
     /// Draw one row, put the pointer on it, and return its RGBA pixels.
-    fn hovered_row_pixels(theme: &Theme, node: &MenuNode, name: &str) -> Vec<u8> {
+    fn hovered_row_pixels(theme: &Theme, node: &MenuNode) -> Vec<u8> {
         let size = iced::Size::new(theme.sizes.menu_width, theme.sizes.list_row);
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
@@ -619,28 +619,7 @@ mod tests {
             row_view(theme, node, false),
         );
         ui.point_at(iced::Point::new(size.width / 2.0, size.height / 2.0));
-        let snapshot = ui.snapshot(&iced::Theme::Dark).expect("the row draws");
-
-        // `matches_image` writes the file when it is missing, which is the
-        // one way to get at a snapshot's pixels.
-        let directory =
-            std::env::temp_dir().join(format!("hlidskjalf-row-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        assert!(snapshot
-            .matches_image(directory.join("row"))
-            .expect("the snapshot saves"));
-        let written = std::fs::read_dir(&directory)
-            .expect("the snapshot directory exists")
-            .next()
-            .expect("one file was written")
-            .expect("the entry reads")
-            .path();
-        let file = std::io::BufReader::new(std::fs::File::open(written).expect("it opens"));
-        let mut reader = png::Decoder::new(file).read_info().expect("a PNG");
-        let mut pixels = vec![0; reader.output_buffer_size().expect("it fits in memory")];
-        reader.next_frame(&mut pixels).expect("one frame");
-        let _ = std::fs::remove_dir_all(&directory);
-        pixels
+        crate::testing::snapshot_pixels(&mut ui)
     }
 
     /// Whether anything in the picture is drawn in `color`, give or take the
@@ -693,8 +672,7 @@ mod tests {
                 ("radio mark", &radio),
                 ("submenu arrow", &submenu),
             ] {
-                let name = format!("{}-{:?}-{}", theme.name, theme.mode, node.id);
-                let pixels = hovered_row_pixels(&theme, node, &name);
+                let pixels = hovered_row_pixels(&theme, node);
                 assert!(
                     shows(&pixels, ground.interaction.selection),
                     "{} {:?}: the hovered row is not filled",
