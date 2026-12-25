@@ -137,8 +137,7 @@ island), and popover infrastructure (one open at a time) with quick settings.
   of the latest `v*` tag as its released baseline
   (`--registry-manifest-path`); without it, version detection asks crates.io and
   concludes "already up-to-date" forever. Tags are plain `v{version}`, set via
-  `git_tag_name`. Releases up to 0.3.0 were tagged `saola-panel-v{version}`; until
-  v0.4.0 is out, the workflow aliases the last of those as a local `v0.3.0` tag.
+  `git_tag_name`. Releases up to 0.3.0 were tagged `saola-panel-v{version}`.
 - The `libmidgard` and `midgard-config` git dependencies carry both `tag` and `version`,
   and all of them must move together (cargo errors if they disagree).
 - Never bump the version in Cargo.toml or edit CHANGELOG.md by hand — the release-plz
