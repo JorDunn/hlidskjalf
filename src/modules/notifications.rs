@@ -469,7 +469,7 @@ async fn send_set_dnd(manual: bool) -> zbus::Result<()> {
 /// `modules::brightness`) — so this is `eprintln!` behind a name, kept as a
 /// function purely so the prefix is written once.
 fn warn(message: std::fmt::Arguments<'_>) {
-    eprintln!("saola-panel: notifications: {message}");
+    eprintln!("hlidskjalf: notifications: {message}");
 }
 
 /// Builds the async stream the subscription runs. See `battery.rs`'s
@@ -851,7 +851,7 @@ mod tests {
     // ---------------------------------------------------------------
     // The live-bus test. `#[ignore]`d, so `cargo test` (and CI) skip it:
     //
-    //     cargo test --bin saola-panel -- --ignored notifications
+    //     cargo test --bin hlidskjalf -- --ignored notifications
     //
     // It needs a **session** bus on which nothing owns
     // `io.nodetwo.Midgard.Notifications1` — it stands one up itself, from a

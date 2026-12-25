@@ -9,7 +9,7 @@
 #
 #   "statusLine": {
 #     "type": "command",
-#     "command": "$HOME/Developer/saola-panel/contrib/claude-code/statusline.sh"
+#     "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/statusline.sh"
 #   }
 #
 # Claude Code invokes the statusline command on every session update

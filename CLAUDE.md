@@ -1,7 +1,9 @@
-# saola-panel — agent instructions
+# hlidskjalf — agent instructions
 
-Status bar for Saola, a Linux desktop environment built in Rust. First real consumer of
-the design-system crate [libmidgard](https://github.com/JorDunn/libmidgard), imported as
+Hlidskjalf is the panel of Midgard, a Linux desktop environment built in Rust: the program
+and the package are `hlidskjalf`, and `midgard-panel` is a symlink alias. D-Bus names and
+the `[panel]` settings table use the function, never the program name. It is the first real
+consumer of the design-system crate [libmidgard](https://github.com/JorDunn/libmidgard), imported as
 `midgard`. Target compositor: **niri** (wlr-layer-shell). Stack: stable iced 0.14 +
 iced_layershell 0.19.x + zbus 5.
 
@@ -132,10 +134,11 @@ island), and popover infrastructure (one open at a time) with quick settings.
   breaking change bumps the minor version, and so does a plain `feat:`
   (`features_always_increment_minor` in `release-plz.toml`).
 - This crate is not on crates.io, so the release-pr CI job feeds release-plz a checkout
-  of the latest `saola-panel-v*` tag as its released baseline
+  of the latest `v*` tag as its released baseline
   (`--registry-manifest-path`); without it, version detection asks crates.io and
-  concludes "already up-to-date" forever. Tags are pinned to the workspace-style
-  `saola-panel-v{version}` via `git_tag_name`.
+  concludes "already up-to-date" forever. Tags are plain `v{version}`, set via
+  `git_tag_name`. Releases up to 0.3.0 were tagged `saola-panel-v{version}`; until
+  v0.4.0 is out, the workflow aliases the last of those as a local `v0.3.0` tag.
 - The `libmidgard` and `midgard-config` git dependencies carry both `tag` and `version`,
   and all of them must move together (cargo errors if they disagree).
 - Never bump the version in Cargo.toml or edit CHANGELOG.md by hand — the release-plz

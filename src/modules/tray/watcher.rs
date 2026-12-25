@@ -415,7 +415,7 @@ async fn run_session(sender: &mut mpsc::Sender<Message>) -> SessionEnd {
         }
         Ok(Claim::Consuming) => None,
         Err(error) => {
-            eprintln!("saola-panel: tray: could not set up the SNI watcher: {error}");
+            eprintln!("hlidskjalf: tray: could not set up the SNI watcher: {error}");
             return SessionEnd::Restart {
                 made_progress: false,
             };
@@ -440,7 +440,7 @@ async fn run_session(sender: &mut mpsc::Sender<Message>) -> SessionEnd {
     {
         Ok(proxy) => proxy,
         Err(error) => {
-            eprintln!("saola-panel: tray: no watcher proxy: {error}");
+            eprintln!("hlidskjalf: tray: no watcher proxy: {error}");
             return SessionEnd::Restart {
                 made_progress: false,
             };
@@ -641,7 +641,7 @@ async fn run_session(sender: &mut mpsc::Sender<Message>) -> SessionEnd {
 ///   unobservable later moment while still behaving like a consumer. An
 ///   immediate, visible "no" is the only answer worth having here.
 /// - **not** `ReplaceExisting` — see above. This is also what makes the
-///   `AllowReplacement` choice safe from ping-pong: two saola-panels can
+///   `AllowReplacement` choice safe from ping-pong: two panels can
 ///   never take the name off each other, because neither ever asks to.
 ///
 /// Teaching note (**the reply is an error, not a variant**): zbus turns
@@ -734,7 +734,7 @@ async fn register_as_host(
         .request_name_with_flags(name.clone(), RequestNameFlags::DoNotQueue.into())
         .await
     {
-        eprintln!("saola-panel: tray: could not claim {name}: {error}");
+        eprintln!("hlidskjalf: tray: could not claim {name}: {error}");
     }
 
     match serving {
@@ -743,12 +743,12 @@ async fn register_as_host(
             if let Err(error) =
                 Watcher::status_notifier_host_registered(iface.signal_emitter()).await
             {
-                eprintln!("saola-panel: tray: could not announce the host: {error}");
+                eprintln!("hlidskjalf: tray: could not announce the host: {error}");
             }
         }
         None => {
             if let Err(error) = proxy.register_status_notifier_host(&name).await {
-                eprintln!("saola-panel: tray: the watcher refused our host registration: {error}");
+                eprintln!("hlidskjalf: tray: the watcher refused our host registration: {error}");
             }
         }
     }
@@ -831,7 +831,7 @@ async fn drop_items(iface: &InterfaceRef<Watcher>, ids: &[String]) {
         if let Err(error) =
             Watcher::status_notifier_item_unregistered(iface.signal_emitter(), id).await
         {
-            eprintln!("saola-panel: tray: could not announce {id} leaving: {error}");
+            eprintln!("hlidskjalf: tray: could not announce {id} leaving: {error}");
         }
     }
 }
@@ -871,7 +871,7 @@ mod tests {
     // ---------------------------------------------------------------
     // The live-bus test. `#[ignore]`d, so `cargo test` (and CI) skip it.
     //
-    //     dbus-run-session -- cargo test --bin saola-panel -- --ignored
+    //     dbus-run-session -- cargo test --bin hlidskjalf -- --ignored
     //
     // **Run it on a private bus, never on a real session** — it claims
     // `org.kde.StatusNotifierWatcher`, and taking that name off a running

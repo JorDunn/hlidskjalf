@@ -528,7 +528,7 @@ async fn send_set_brightness(device: String, raw_max: u32, percent: u8) {
         .set_brightness(BACKLIGHT_SUBSYSTEM, &device, raw)
         .await
     {
-        eprintln!("saola-panel: setting {device} brightness to {percent}% ({raw}) failed: {error}");
+        eprintln!("hlidskjalf: setting {device} brightness to {percent}% ({raw}) failed: {error}");
     }
 }
 

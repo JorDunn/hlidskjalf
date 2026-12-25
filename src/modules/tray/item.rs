@@ -826,7 +826,7 @@ pub(super) async fn send_activate(id: String) -> bool {
         None => false,
         Some(error) if is_unknown_method(&error) => true,
         Some(error) => {
-            eprintln!("saola-panel: tray: item command failed: {error}");
+            eprintln!("hlidskjalf: tray: item command failed: {error}");
             false
         }
     }
@@ -850,7 +850,7 @@ fn is_unknown_method(error: &zbus::Error) -> bool {
 /// iced's `mouse::ScrollDelta` by `modules::tray::scroll_units`.
 pub(super) async fn send_scroll(id: String, delta: i32, orientation: &'static str) {
     if let Some(error) = send_item_command(id, ItemCommand::Scroll { delta, orientation }).await {
-        eprintln!("saola-panel: tray: item command failed: {error}");
+        eprintln!("hlidskjalf: tray: item command failed: {error}");
     }
 }
 

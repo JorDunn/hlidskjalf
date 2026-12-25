@@ -648,7 +648,7 @@ pub(crate) async fn send_clicked(item_id: String, node: i32) {
         .event(node, EVENT_CLICKED, &data, EVENT_TIMESTAMP)
         .await
     {
-        eprintln!("saola-panel: tray: menu click on {item_id} failed: {error}");
+        eprintln!("hlidskjalf: tray: menu click on {item_id} failed: {error}");
     }
 }
 

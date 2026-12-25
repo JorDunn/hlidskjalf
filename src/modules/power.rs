@@ -253,7 +253,7 @@ async fn send_set_profile(profile: String) {
         return;
     };
     if let Err(error) = proxy.set_active_profile(&profile).await {
-        eprintln!("saola-panel: setting power profile to {profile:?} failed: {error}");
+        eprintln!("hlidskjalf: setting power profile to {profile:?} failed: {error}");
     }
 }
 

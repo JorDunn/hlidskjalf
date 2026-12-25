@@ -1,9 +1,11 @@
-# saola-panel
+# hlidskjalf
 
-The status bar for **Saola**, a Linux desktop environment written in Rust, targeting the
-**niri** Wayland compositor via wlr-layer-shell. Themed entirely from
-[libmidgard](https://github.com/JorDunn/libmidgard) — the one place the Saola look is
-defined; this panel hardcodes no color or size of its own.
+Hlidskjalf is the panel of **Midgard**, a Linux desktop environment written in Rust,
+targeting the **niri** Wayland compositor via wlr-layer-shell. It is themed entirely from
+[libmidgard](https://github.com/JorDunn/libmidgard) — the one place the Midgard look is
+defined; this panel hardcodes no color or size of its own. Its command and package name
+is `hlidskjalf`; `midgard-panel` is an alias for the command. Releases up to 0.3.0 were
+called `saola-panel`; see [Coming from saola-panel](#coming-from-saola-panel).
 
 Two layout styles, one renderer: **ledger** (one floating bar, left / center / right) and
 **islands** (separate solid clusters floating over the wallpaper). Both read the same
@@ -25,6 +27,10 @@ cargo build
 cargo test
 cargo run
 ```
+
+`cargo install --path .` installs `hlidskjalf` only. The `midgard-panel` alias is a
+symlink that the Arch package adds; for a cargo install, make it yourself with
+`ln -s hlidskjalf ~/.cargo/bin/midgard-panel`.
 
 The panel reads its settings from the `[panel]` table of `~/.config/midgard/config.toml`
 (see [Configuring it](#configuring-it)). Everything about its layout — style, edge,
@@ -55,15 +61,39 @@ there — so change `contrib/aur/`, not a downloaded copy.
 
 ### Running under systemd
 
-The usual way to start the panel is a `spawn-at-startup "saola-panel"` line in niri's
+The usual way to start the panel is a `spawn-at-startup "hlidskjalf"` line in niri's
 config, and nothing more is required. For niri sessions managed by systemd
 (`niri-session` starts `graphical-session.target` and imports `WAYLAND_DISPLAY` /
-`NIRI_SOCKET` into the user environment), `contrib/systemd/saola-panel.service` is a
+`NIRI_SOCKET` into the user environment), `contrib/systemd/midgard-panel.service` is a
 user unit that adds crash auto-restart, journal logging, and clean teardown when the
 session ends. The Arch package installs it to `/usr/lib/systemd/user/`, so
-`systemctl --user enable --now saola-panel.service` works out of the box; for a cargo
+`systemctl --user enable --now midgard-panel.service` works out of the box; for a cargo
 install, copy it to `~/.config/systemd/user/`, point `ExecStart` at your binary
-(e.g. `%h/.cargo/bin/saola-panel`), and `systemctl --user daemon-reload` first.
+(e.g. `%h/.cargo/bin/hlidskjalf`), and `systemctl --user daemon-reload` first.
+
+### Coming from saola-panel
+
+The panel was renamed from `saola-panel`. Nothing starts it under the old name any more,
+so change these by hand:
+
+- **niri config:** change `spawn-at-startup "saola-panel"` to
+  `spawn-at-startup "hlidskjalf"` (or `"midgard-panel"`).
+- **systemd:** if you enabled the old unit, disable it before you remove the old package,
+  then enable the new one:
+
+  ```bash
+  systemctl --user disable --now saola-panel.service   # --now also stops the old panel
+  # install the new package, then:
+  systemctl --user daemon-reload
+  systemctl --user enable --now midgard-panel.service
+  ```
+
+- **Arch package:** `makepkg -si` with the new `PKGBUILD` asks whether to remove
+  `saola-panel`. Answer yes. The default answer is no, so do not use `--noconfirm`.
+- **cargo install:** run `cargo uninstall saola-panel`, then install again.
+
+Settings stay where they are, in the `[panel]` table of `config.toml`, and the D-Bus
+names do not contain the program name.
 
 ### Build dependencies
 
@@ -246,22 +276,22 @@ into the `"hooks"` key of `~/.claude/settings.json`:
   "hooks": {
     "UserPromptSubmit": [
       { "matcher": "", "hooks": [
-        { "type": "command", "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh working" }
+        { "type": "command", "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh working" }
       ] }
     ],
     "Notification": [
       { "matcher": "", "hooks": [
-        { "type": "command", "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh attention" }
+        { "type": "command", "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh attention" }
       ] }
     ],
     "Stop": [
       { "matcher": "", "hooks": [
-        { "type": "command", "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh idle" }
+        { "type": "command", "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh idle" }
       ] }
     ],
     "SessionEnd": [
       { "matcher": "", "hooks": [
-        { "type": "command", "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh ended" }
+        { "type": "command", "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh ended" }
       ] }
     ]
   }
@@ -269,8 +299,10 @@ into the `"hooks"` key of `~/.claude/settings.json`:
 ```
 
 Mapping: `UserPromptSubmit → working`, `Notification → attention`, `Stop → idle`,
-`SessionEnd → ended`. The command path is hardcoded to this repo's location on Jordan's
-machine (`$HOME/Developer/saola-panel/...`) — update it if the repo ever moves. After
+`SessionEnd → ended`. The command paths assume a checkout at
+`~/Developer/hlidskjalf` — put your own checkout's path there. A checkout cloned before the
+rename is usually still `~/Developer/saola-panel`, and hooks that point there keep
+working. After
 merging, run a real Claude Code session in any other project and watch the pill: it
 should show nothing while idle-only, `working` during generation, and `input?` on a
 permission prompt.

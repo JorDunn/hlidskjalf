@@ -19,13 +19,13 @@ features_always_increment_minor = true
 # (see .github/workflows/release-plz.yml).
 # cargo-semver-checks needs a crates.io baseline to diff against — enable if we publish.
 semver_check = false
-# Per-crate GitHub release + tag ({package}-v{version}) when a crate changes.
+# GitHub release + tag when the version changes.
 git_release_enable = true
-# For a single-crate repo release-plz would default to plain `v{version}` tags;
-# pin the workspace-style name so tags read the same across the Saola repos
-# (libmidgard-v2.0.0, saola-panel-v0.1.0, …) — and the release-pr CI job's
-# `git describe --match 'saola-panel-v*'` baseline lookup depends on it.
-git_tag_name = "{{ package }}-v{{ version }}"
+# Plain `v{version}` tags, such as v0.4.0: the Midgard naming rule for an app
+# repository (libmidgard, which holds several crates, keeps the crate name in its
+# tags). The CI baseline lookup and pkgbuild-release.yml depend on this form.
+# Releases up to 0.3.0 were tagged `saola-panel-v{version}`; those tags stay.
+git_tag_name = "v{{ version }}"
 # One CHANGELOG.md per crate, in each crate's directory (release-plz default).
 changelog_update = true
 
