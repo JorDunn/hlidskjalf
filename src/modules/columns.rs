@@ -21,9 +21,10 @@
 //!
 //! What is left here is everything the *minimap* owns: the rendered value
 //! ([`Columns`]), the limit ([`build_parts`]), and the view. The drawing
-//! itself is in `crate::braid`. The bridge builds a `Columns` with [`Columns::from_parts`] and ships it as
-//! [`Message::Updated`]; `main.rs` routes it to this module's state exactly
-//! as it routes every other module's snapshot.
+//! itself is in `crate::braid`. The bridge builds a `Columns` with
+//! [`Columns::from_parts`] and ships it as [`Message::Updated`]; `main.rs`
+//! routes it to this module's state exactly as it routes every other module's
+//! snapshot.
 //!
 //! Absent-service rule, as everywhere else: no `$NIRI_SOCKET` (not running
 //! under niri) → `Columns::default()` → the module renders nothing and the

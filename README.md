@@ -150,7 +150,8 @@ Keys of `[panel]`: `style` (`"ledger"` / `"islands"`), `edge` (`"top"` / `"botto
 (`"builtin:mannaz"` (default) / `"builtin:mannaz-plain"` / `"builtin:horns"` /
 `"builtin:notch"` / `"file:<path>"` / `"none"`), `launcher`,
 `claude-icon`, `ai-style` (`"tint"` (default) / `"badge"` / `"tile"`), `strip-style`
-(`"knotwork"` (default) / `"twist"` / `"beard"`), and a `[panel.window-title]` table (`max-chars`, `overflow`):
+(`"knotwork"` (default) / `"twist"` / `"beard"`), and a `[panel.window-title]` table
+(`max-chars`, `overflow`):
 
 ```toml
 [panel]

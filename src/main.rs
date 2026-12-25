@@ -4508,9 +4508,11 @@ mod tests {
         }
     }
 
-    /// The longest strip and the longest title there can be, on a screen as
-    /// wide as a 2560 pixel one at scale 1.5: every island still stands on its
-    /// own, with at least the usual gap to the next one.
+    /// The longest strip, beside an ordinary title cut at the default 50
+    /// characters and an AI island with six sessions, on a screen as wide as a
+    /// 2560 pixel one at scale 1.5: every island still stands on its own, with
+    /// at least the usual gap to the next one. The status icons, the tray and
+    /// the bell are not there, because their services are not in a test.
     #[test]
     fn the_longest_strip_stays_clear_of_the_other_islands() {
         use midgard::convert::ColorExt;
@@ -4545,16 +4547,33 @@ mod tests {
             // the islands, there is only their ground and what is between.
             let ground = panel.theme.ground(Chrome::Shell).surface.base;
             let [r, g, b, _] = ground.into_iced().into_rgba8();
+            let island = [r, g, b].map(f32::from);
+            let nothing = testing::pixels::<()>(iced::Size::new(1.0, 1.0), Space::new());
+            let backdrop = [nothing[0], nothing[1], nothing[2]].map(f32::from);
+            let apart = |a: [f32; 3], b: [f32; 3]| -> f32 {
+                a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum()
+            };
+            // How much of a pixel is not island, from 0 to 1. An edge that
+            // falls inside a pixel is drawn as a blend by the software
+            // renderer, which CI uses, so such a pixel counts for its share.
+            let open = |pixel: &[u8; 4]| {
+                let color = [pixel[0], pixel[1], pixel[2]].map(f32::from);
+                apart(color, island) / apart(backdrop, island)
+            };
             let per_row = (width * 2.0) as usize;
             let row = &pixels.as_chunks::<4>().0[per_row * 4..per_row * 5];
-            let islands: Vec<_> = row
-                .chunk_by(|a, b| a == b)
-                .map(|run| (run[0][..3] == [r, g, b], run.len() as f32 / 2.0))
+            // Each stretch with no whole island pixel in it, in logical
+            // pixels. The first and last island reach the ends of the row.
+            let gaps: Vec<f32> = row
+                .split(|pixel| open(pixel) == 0.0)
+                .filter(|gap| !gap.is_empty())
+                .map(|gap| gap.iter().map(open).sum::<f32>() / 2.0)
                 .collect();
-            // The mark, the title, the clock, the strip and the sessions.
-            assert_eq!(islands.iter().filter(|(island, _)| *island).count(), 5);
-            for (island, length) in islands {
-                assert!(island || length >= sizes.island_gap, "{strip_style:?}");
+            // Between the mark, the title, the clock, the strip and the
+            // sessions. The margin is for colors rounded to whole numbers.
+            assert_eq!(gaps.len(), 4, "{strip_style:?}: {gaps:?}");
+            for gap in &gaps {
+                assert!(*gap >= sizes.island_gap - 0.02, "{strip_style:?}: {gaps:?}");
             }
         }
     }

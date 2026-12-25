@@ -139,7 +139,6 @@ impl Mark {
     /// terracotta — the one rule only applies to controls that *have* an
     /// active state.
     ///
-    ///
     /// Sized at `sizes.icon_bar_mark`, whatever the source. A
     /// `MarkSource::File` path is only known at *runtime* (it isn't even
     /// guaranteed to exist), so it is drawn with iced's own `svg` widget. The
