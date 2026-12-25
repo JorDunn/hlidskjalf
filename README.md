@@ -270,7 +270,7 @@ Then set `theme = "my-classic"` in `theme.toml`. A few Classic values, such as t
 shade of an ivory control, are fixed hex colors and do not follow `[palette]`. A theme
 that does not load is reported on stderr, and the panel keeps its current theme (Index at
 start-up). The style guide
-([§10](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.3.0/design/MIDGARD-STYLE-GUIDE.md#10-configuration)) describes the file format.
+([§10](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.4.0/design/MIDGARD-STYLE-GUIDE.md#10-configuration)) describes the file format.
 
 ## Modules
 
@@ -399,7 +399,7 @@ on the ground, not a whole pill flood). The clock is the ledger bar's only pill.
 follows the theme: square in Index, rounded in Classic.
 
 The full spec is the
-[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.3.0/design/MIDGARD-STYLE-GUIDE.md).
+[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.4.0/design/MIDGARD-STYLE-GUIDE.md).
 The link is pinned to the same tag as the `libmidgard` dependency: update it with every
 pin bump. CLAUDE.md holds this repo's binding rules and its overrides of the guide (iwd
 instead of NetworkManager; no notification popups or centre; no network-management UI).
