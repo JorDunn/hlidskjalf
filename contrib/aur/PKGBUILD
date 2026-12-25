@@ -6,24 +6,28 @@
 # sha256, and attaches the finished PKGBUILD to the release as an asset.
 # (Not pushed to the AUR — deliberately, for now.)
 
-pkgname=saola-panel
+pkgname=hlidskjalf
 pkgver=@PKGVER@
 pkgrel=1
-pkgdesc='Status bar for the Saola desktop environment (niri, wlr-layer-shell)'
+pkgdesc='Hlidskjalf, the status bar for the Midgard desktop environment (niri, wlr-layer-shell)'
 arch=('x86_64' 'aarch64')
-url='https://github.com/JorDunn/saola-panel'
+url='https://github.com/JorDunn/hlidskjalf'
 license=('MIT OR Apache-2.0')
+# The package was called saola-panel. These three lines make this one take its
+# place: pacman offers to remove the old package when this one is installed.
+replaces=('saola-panel')
+conflicts=('saola-panel')
+provides=("saola-panel=$pkgver")
 depends=('gcc-libs' 'glibc' 'libpulse' 'libxkbcommon' 'systemd-libs' 'wayland' 'vulkan-icd-loader')
 # git: the libmidgard dependency is a git dependency (pinned to a release
 # tag in Cargo.toml), so `cargo fetch` needs git available.
 makedepends=('cargo' 'git')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgname-v$pkgver.tar.gz")
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 
-# GitHub archives of tag saola-panel-vX.Y.Z unpack to
-# saola-panel-saola-panel-vX.Y.Z (repo name + full tag; the leading-"v" strip
-# GitHub applies to v-prefixed tags doesn't fire here).
-_srcdir="$pkgname-$pkgname-v$pkgver"
+# GitHub archives of tag vX.Y.Z unpack to hlidskjalf-X.Y.Z (repository name,
+# then the tag without its leading "v").
+_srcdir="$pkgname-$pkgver"
 
 prepare() {
   cd "$_srcdir"
@@ -40,8 +44,10 @@ build() {
 package() {
   cd "$_srcdir"
   install -Dm755 "target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
-  install -Dm644 contrib/systemd/saola-panel.service \
-    "$pkgdir/usr/lib/systemd/user/saola-panel.service"
+  # The alias: a relative link, so it resolves inside $pkgdir too.
+  ln -s "$pkgname" "$pkgdir/usr/bin/midgard-panel"
+  install -Dm644 contrib/systemd/midgard-panel.service \
+    "$pkgdir/usr/lib/systemd/user/midgard-panel.service"
   install -Dm644 examples/config.toml "$pkgdir/usr/share/doc/$pkgname/config.toml"
   install -Dm644 LICENSE-MIT "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
   install -Dm644 LICENSE-APACHE "$pkgdir/usr/share/licenses/$pkgname/LICENSE-APACHE"

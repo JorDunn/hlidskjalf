@@ -485,7 +485,7 @@ async fn register_signal_agent(
     let agent_path = match ObjectPath::try_from(SIGNAL_AGENT_PATH) {
         Ok(path) => path,
         Err(error) => {
-            eprintln!("saola-panel: bad signal-level agent path: {error}");
+            eprintln!("hlidskjalf: bad signal-level agent path: {error}");
             return None;
         }
     };
@@ -510,11 +510,11 @@ async fn register_signal_agent(
             // object. Both calls are best-effort: if either fails we simply
             // go without a strength readout.
             let _ = station.unregister_signal_level_agent(&agent_path).await;
-            eprintln!("saola-panel: signal-level agent path already in use; not re-serving");
+            eprintln!("hlidskjalf: signal-level agent path already in use; not re-serving");
             return None;
         }
         Err(error) => {
-            eprintln!("saola-panel: could not serve signal-level agent: {error}");
+            eprintln!("hlidskjalf: could not serve signal-level agent: {error}");
             return None;
         }
     }
@@ -523,7 +523,7 @@ async fn register_signal_agent(
         .register_signal_level_agent(&agent_path, &SIGNAL_LEVELS)
         .await
     {
-        eprintln!("saola-panel: iwd refused the signal-level agent ({error}); no Wi-Fi strength");
+        eprintln!("hlidskjalf: iwd refused the signal-level agent ({error}); no Wi-Fi strength");
         // Take the now-pointless object back down so the panel doesn't
         // advertise an interface nothing will ever call.
         let _ = connection

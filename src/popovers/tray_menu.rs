@@ -624,7 +624,7 @@ mod tests {
         // `matches_image` writes the file when it is missing, which is the
         // one way to get at a snapshot's pixels.
         let directory =
-            std::env::temp_dir().join(format!("saola-panel-row-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("hlidskjalf-row-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         assert!(snapshot
             .matches_image(directory.join("row"))

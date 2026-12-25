@@ -726,7 +726,7 @@ fn events(source: &ConfigFile) -> impl Stream<Item = Event<PanelSettings>> {
 /// what is wrong (the error names the file and the line), then what the panel
 /// does.
 pub fn refused_file_warning(error: &ConfigError, outcome: &str) -> String {
-    format!("saola-panel: {error} — {outcome}")
+    format!("hlidskjalf: {error} — {outcome}")
 }
 
 /// The stderr lines for the warnings in `now` that `before` did not have yet.
@@ -734,7 +734,7 @@ pub fn refused_file_warning(error: &ConfigError, outcome: &str) -> String {
 pub fn new_warnings(before: &[String], now: &[String]) -> Vec<String> {
     now.iter()
         .filter(|warning| !before.contains(warning))
-        .map(|warning| format!("saola-panel: config.toml: [{TABLE}] {warning}"))
+        .map(|warning| format!("hlidskjalf: config.toml: [{TABLE}] {warning}"))
         .collect()
 }
 
@@ -764,7 +764,7 @@ fn leftover_warning_in(old_dir: &Path, new_dir: &Path) -> Option<String> {
         .into_iter()
         .find(|path| path.is_file())?;
     Some(format!(
-        "saola-panel: {} is no longer read — move its settings to the [{TABLE}] table of {} \
+        "hlidskjalf: {} is no longer read — move its settings to the [{TABLE}] table of {} \
          ([window-title] becomes [{TABLE}.window-title]), then delete it to stop seeing this hint",
         old.display(),
         new_dir.join("config.toml").display()
@@ -776,9 +776,9 @@ fn leftover_warning_in(old_dir: &Path, new_dir: &Path) -> Option<String> {
 /// face (and a test cross-checks them). `main` prints this and exits before
 /// any config is read or any Wayland connection is attempted.
 pub const HELP: &str = "\
-saola-panel — status bar for the Saola desktop environment
+hlidskjalf — status bar for the Midgard desktop environment
 
-Usage: saola-panel [FLAGS]
+Usage: hlidskjalf [FLAGS]
 
 Flags override the matching settings in the [panel] table of
 ~/.config/midgard/config.toml; anything not flagged comes from the file
@@ -885,7 +885,7 @@ impl CliOverrides {
                     overrides.config_dir = Some(expand_tilde(arg));
                     continue;
                 }
-                eprintln!("saola-panel: --config-dir needs a directory argument — ignored");
+                eprintln!("hlidskjalf: --config-dir needs a directory argument — ignored");
                 // Deliberately no `continue`: whatever this argument was,
                 // it wasn't a directory, so it gets its normal treatment
                 // below (a real flag applies; anything else warns as
@@ -902,19 +902,19 @@ impl CliOverrides {
                     if let Some(dir) = other.strip_prefix("--config-dir=") {
                         if dir.is_empty() {
                             eprintln!(
-                                "saola-panel: --config-dir= needs a directory argument — ignored"
+                                "hlidskjalf: --config-dir= needs a directory argument — ignored"
                             );
                         } else {
                             overrides.config_dir = Some(expand_tilde(dir));
                         }
                     } else {
-                        eprintln!("saola-panel: unrecognized argument \"{other}\" — ignored");
+                        eprintln!("hlidskjalf: unrecognized argument \"{other}\" — ignored");
                     }
                 }
             }
         }
         if awaiting_dir {
-            eprintln!("saola-panel: --config-dir needs a directory argument — ignored");
+            eprintln!("hlidskjalf: --config-dir needs a directory argument — ignored");
         }
         overrides
     }
@@ -1118,7 +1118,7 @@ mod tests {
             static NEXT: AtomicU32 = AtomicU32::new(0);
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
             let dir =
-                std::env::temp_dir().join(format!("saola-panel-test-{}-{n}", std::process::id()));
+                std::env::temp_dir().join(format!("hlidskjalf-test-{}-{n}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             Self(dir)
         }
@@ -1295,7 +1295,7 @@ mod tests {
             let report = file.startup_report();
             assert_eq!(report.len(), 1, "{report:?}");
             let place = format!("{}:2:", folder.0.join("config.toml").display());
-            assert!(report[0].starts_with("saola-panel: "), "{report:?}");
+            assert!(report[0].starts_with("hlidskjalf: "), "{report:?}");
             assert!(report[0].contains(&place), "{report:?}");
             assert!(report[0].contains("using the default"), "{report:?}");
         }
@@ -1428,7 +1428,7 @@ mod tests {
             old.save(name, "edge = \"bottom\"\n");
             let warning = leftover_warning_in(&old.0, new).expect("a leftover file");
             let path = old.0.join(name).display().to_string();
-            assert!(warning.starts_with("saola-panel: "), "{warning}");
+            assert!(warning.starts_with("hlidskjalf: "), "{warning}");
             assert!(warning.contains(&path), "{warning}");
             assert!(
                 warning.contains("/home/test-user/.config/midgard/config.toml"),
@@ -1868,6 +1868,13 @@ mod tests {
             HELP.contains("~/.config/midgard/config.toml"),
             "HELP must name the config file the flags override"
         );
+    }
+
+    /// The usage line is what a user types, so it names the program.
+    #[test]
+    fn help_text_names_the_program() {
+        assert!(HELP.starts_with("hlidskjalf — "), "{HELP}");
+        assert!(HELP.contains("Usage: hlidskjalf [FLAGS]"), "{HELP}");
     }
 
     /// Contradictory flags don't error — the last one wins, like shadowing

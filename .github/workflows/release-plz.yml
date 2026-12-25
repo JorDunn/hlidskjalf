@@ -22,6 +22,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # Bridge for the first release after the rename to hlidskjalf: 0.3.0 was
+      # tagged `saola-panel-v0.3.0`, and release-plz looks for `v0.3.0`. Without
+      # it, `release` tags and publishes a v0.3.0 from unreleased code, and
+      # `release-pr` finds nothing to release. The tag stays in this runner and
+      # is never pushed. Delete this step once v0.4.0 is out.
+      - name: Alias the last release tag
+        run: |
+          git rev-parse -q --verify refs/tags/v0.3.0 >/dev/null ||
+            git tag v0.3.0 saola-panel-v0.3.0
       - uses: dtolnay/rust-toolchain@stable
       - uses: release-plz/action@v0.5
         with:
@@ -47,6 +56,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # Bridge for the first release after the rename to hlidskjalf: 0.3.0 was
+      # tagged `saola-panel-v0.3.0`, and release-plz looks for `v0.3.0`. Without
+      # it, `release` tags and publishes a v0.3.0 from unreleased code, and
+      # `release-pr` finds nothing to release. The tag stays in this runner and
+      # is never pushed. Delete this step once v0.4.0 is out.
+      - name: Alias the last release tag
+        run: |
+          git rev-parse -q --verify refs/tags/v0.3.0 >/dev/null ||
+            git tag v0.3.0 saola-panel-v0.3.0
       - uses: dtolnay/rust-toolchain@stable
       - name: Install release-plz
         # Same binary the release job's release-plz/action downloads (that
@@ -68,9 +86,13 @@ jobs:
           # Baseline = the latest release tag, checked out into a worktree.
           # Before the first release no tag exists and release-plz's
           # initial-release path handles it without a baseline.
-          tag=$(git describe --tags --abbrev=0 --match 'saola-panel-v*' 2>/dev/null || true)
+          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
           if [ -n "$tag" ]; then
             git worktree add --detach ../baseline "$tag"
+            # A baseline from before the rename holds the crate under its old
+            # name, which release-plz would take for a different, unreleased
+            # crate. Does nothing to later baselines.
+            sed -i 's/^name = "saola-panel"$/name = "hlidskjalf"/' ../baseline/Cargo.toml
             args+=(--registry-manifest-path ../baseline/Cargo.toml)
           fi
           release-plz release-pr --git-token "$GITHUB_TOKEN" "${args[@]}"

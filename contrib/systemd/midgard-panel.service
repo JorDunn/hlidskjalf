@@ -1,0 +1,28 @@
+# Systemd user unit for hlidskjalf, the Midgard panel. Only relevant to systemd-managed niri
+# sessions (`niri-session` starts graphical-session.target and imports
+# WAYLAND_DISPLAY / NIRI_SOCKET into the user environment). A plain
+# `spawn-at-startup "hlidskjalf"` in niri's config remains the simple path.
+#
+# The Arch package installs this to /usr/lib/systemd/user/, after which
+# `systemctl --user enable --now midgard-panel.service` just works. For a manual
+# (cargo) install, copy it to ~/.config/systemd/user/ and point ExecStart at
+# your binary (e.g. %h/.cargo/bin/hlidskjalf), then `systemctl --user
+# daemon-reload`.
+#
+# This unit was called saola-panel.service. If you enabled it, run
+# `systemctl --user disable saola-panel.service` and then enable this one.
+
+[Unit]
+Description=Midgard panel (hlidskjalf) — status bar for the Midgard desktop
+Documentation=https://github.com/JorDunn/hlidskjalf
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+ExecStart=/usr/bin/hlidskjalf
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=graphical-session.target

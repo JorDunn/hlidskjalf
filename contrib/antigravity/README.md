@@ -74,7 +74,8 @@ installed.
    hooks are a wholly separate file from agy settings. Strip the `//`-keyed
    comment fields first (they are valid JSON but not part of agy's schema).
    Fill in the real absolute path to `emit.sh` if this repo isn't checked
-   out at `~/Developer/saola-panel`.
+   out at `~/Developer/hlidskjalf` (a checkout cloned before the rename is
+   usually still `~/Developer/saola-panel`).
 2. `chmod +x contrib/antigravity/emit.sh contrib/antigravity/statusline.sh`
    (already done in this checkout — verify both survived if you copy the
    files elsewhere).

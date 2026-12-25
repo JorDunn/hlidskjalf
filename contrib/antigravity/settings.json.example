@@ -45,6 +45,6 @@
   ],
   "statusLine": {
     "type": "command",
-    "command": "payload=$(cat); printf '%s' \"$payload\" | $HOME/Developer/saola-panel/contrib/antigravity/statusline.sh; printf '%s' \"$payload\" | $HOME/.gemini/antigravity-cli/statusline.sh"
+    "command": "payload=$(cat); printf '%s' \"$payload\" | $HOME/Developer/hlidskjalf/contrib/antigravity/statusline.sh; printf '%s' \"$payload\" | $HOME/.gemini/antigravity-cli/statusline.sh"
   }
 }

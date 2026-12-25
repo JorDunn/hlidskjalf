@@ -231,7 +231,7 @@ struct CommandChannel {
 
 /// The name this client registers under on the pulse server (`pactl list
 /// clients` shows it). Not a design token — a protocol-level identity string.
-const PULSE_CLIENT_NAME: &str = "saola-panel";
+const PULSE_CLIENT_NAME: &str = "hlidskjalf";
 
 /// PulseAudio's unity-gain reference volume (`PA_VOLUME_NORM`, 0x10000).
 /// Sink volumes are raw integers on a scale where this value means "100%",
