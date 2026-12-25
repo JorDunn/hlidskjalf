@@ -26,11 +26,13 @@ jobs:
       # tagged `saola-panel-v0.3.0`, and release-plz looks for `v0.3.0`. Without
       # it, `release` tags and publishes a v0.3.0 from unreleased code, and
       # `release-pr` finds nothing to release. The tag stays in this runner and
-      # is never pushed. Delete this step once v0.4.0 is out.
+      # is never pushed. `^{commit}` matters: the old tag is annotated, and an
+      # alias of the tag object makes `git describe` answer with HEAD, so the
+      # baseline is not 0.3.0. Delete this step once v0.4.0 is out.
       - name: Alias the last release tag
         run: |
           git rev-parse -q --verify refs/tags/v0.3.0 >/dev/null ||
-            git tag v0.3.0 saola-panel-v0.3.0
+            git tag v0.3.0 'saola-panel-v0.3.0^{commit}'
       - uses: dtolnay/rust-toolchain@stable
       - uses: release-plz/action@v0.5
         with:
@@ -60,11 +62,13 @@ jobs:
       # tagged `saola-panel-v0.3.0`, and release-plz looks for `v0.3.0`. Without
       # it, `release` tags and publishes a v0.3.0 from unreleased code, and
       # `release-pr` finds nothing to release. The tag stays in this runner and
-      # is never pushed. Delete this step once v0.4.0 is out.
+      # is never pushed. `^{commit}` matters: the old tag is annotated, and an
+      # alias of the tag object makes `git describe` answer with HEAD, so the
+      # baseline is not 0.3.0. Delete this step once v0.4.0 is out.
       - name: Alias the last release tag
         run: |
           git rev-parse -q --verify refs/tags/v0.3.0 >/dev/null ||
-            git tag v0.3.0 saola-panel-v0.3.0
+            git tag v0.3.0 'saola-panel-v0.3.0^{commit}'
       - uses: dtolnay/rust-toolchain@stable
       - name: Install release-plz
         # Same binary the release job's release-plz/action downloads (that
