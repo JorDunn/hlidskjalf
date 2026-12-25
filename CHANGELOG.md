@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0](https://github.com/JorDunn/hlidskjalf/compare/v0.3.0...v0.4.0) - 2026-12-25
+
+### Changed
+
+- [**breaking**] rename the panel to hlidskjalf, with midgard-panel as an alias ([#30](https://github.com/JorDunn/hlidskjalf/pull/30))
+- [**breaking**] use the Midgard names on D-Bus ([#29](https://github.com/JorDunn/hlidskjalf/pull/29))
+
 ## [0.3.0](https://github.com/JorDunn/saola-panel/compare/saola-panel-v0.2.1...saola-panel-v0.3.0) - 2026-12-24
 
 ### Added
