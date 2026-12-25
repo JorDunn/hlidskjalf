@@ -98,8 +98,8 @@ island), and popover infrastructure (one open at a time) with quick settings.
   pill is itself the surface (solid `surface.base`, same treatment and screen-edge margins
   as the ledger bar — decided 2026-08-01; the translucent scrim is retired for the resting
   panel), so nothing nests a second surface inside it — the clock is plain `text.primary`
-  text on the island, never a pill. In the centre island the column strip's focused dash
-  is the one solid `text.primary` element; that dash is a documented exception to
+  text on the island, never a pill. In the centre island the focused part of the column
+  strip's braid is the one solid `text.primary` element; that part is a documented exception to
   "`interaction.active` = selected" (`interaction.active` never appears on the strip).
   Layout stays out of module code, but a module's surface treatment may legitimately
   differ per style (decided 2026-07-31) — `modules::clock` is the only one that does.

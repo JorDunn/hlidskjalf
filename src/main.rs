@@ -118,6 +118,7 @@
 //!   later left the mark and media clusters unclickable, and is the story
 //!   of why the three surfaces became one strip (see [`IslandKind`]).
 
+mod braid;
 mod config;
 mod icons;
 mod modules;
@@ -729,7 +730,7 @@ enum Message {
     /// the tick's only job is to wake the runtime into rendering again.
     Clock(modules::clock::Message),
     /// Wraps `modules::columns::Message` (currently just `Updated(Columns)`),
-    /// the niri strip's dash row. Unlike the D-Bus modules' snapshots, the
+    /// the niri strip's row of parts. Unlike the D-Bus modules' snapshots, the
     /// payload is *derived* state: the worker folds niri's event stream into
     /// a model of the focused workspace and ships the finished row (see
     /// `modules::columns`). Sits beside the clock in the centre region.
@@ -1077,7 +1078,7 @@ struct Panel {
     /// how a launcher that exits on its own still gets reaped.
     launcher_child: Option<std::process::Child>,
     /// The last niri column strip pushed by the niri IPC worker; starts as
-    /// `Columns::default()` (an empty dash row → renders nothing, which is
+    /// `Columns::default()` (no parts → renders nothing, which is
     /// also what a non-niri session leaves it at forever). Sits beside the
     /// clock in the centre region, per the style guide's
     /// `center = ["clock", "niri-columns"]`.
@@ -2636,7 +2637,10 @@ impl Panel {
             config::ModuleName::WindowTitle => self.window_title.view(t).map(Message::WindowTitle),
             config::ModuleName::Mpris => self.media.view(t).map(Message::Media),
             config::ModuleName::Clock => self.clock.view(t, self.config.style).map(Message::Clock),
-            config::ModuleName::NiriColumns => self.columns.view(t).map(Message::Columns),
+            config::ModuleName::NiriColumns => self
+                .columns
+                .view(t, self.config.strip_style)
+                .map(Message::Columns),
             config::ModuleName::Volume => self.volume.view(t).map(Message::Volume),
             config::ModuleName::Network => self.network.view(t).map(Message::Network),
             config::ModuleName::Bluetooth => self.bluetooth.view(t).map(Message::Bluetooth),
@@ -2903,8 +2907,8 @@ impl Panel {
     /// ivory pill in ledger style (concept 4b, where it is the bar's only
     /// one) and bare ivory text in islands style (listing 2a — a pill inside
     /// the island's ink would be a surface nested in a surface, and in
-    /// this centre island the sole solid ivory element is the niri-columns
-    /// strip's focused dash). `modules::mark`'s launcher button is a
+    /// this centre island the sole solid ivory element is the focused
+    /// part of the niri-columns braid). `modules::mark`'s launcher button is a
     /// clock-sized hover hit area on the ledger bar but a `Fill`-sized
     /// button on islands, stretching to the square target `island_pill` pins
     /// around it (see `Mark::view`'s doc comment). `Panel::module_view`
@@ -4477,6 +4481,82 @@ mod tests {
         assert!(agents_click_width(&panel) > tint);
         assert_eq!(shown(&panel), sessions);
         assert!(panel.popovers.is_open(PopoverKind::AgentUsage));
+    }
+
+    /// Saving a new `strip-style` redraws the strip at once, in both styles.
+    #[test]
+    fn a_saved_strip_style_applies_to_the_running_strip() {
+        for config in [config::PanelConfig::default(), islands_config()] {
+            let mut panel = panel_with(config.clone());
+            let _ = panel.update(Message::Columns(modules::columns::Message::Updated(
+                Columns::showing(7, 3),
+            )));
+            let drawn = |panel: &Panel| {
+                let strip = panel.module_view(config::ModuleName::NiriColumns);
+                testing::pixels(iced::Size::new(200.0, 16.0), strip)
+            };
+            let knotwork = drawn(&panel);
+
+            let _ = reload(
+                &mut panel,
+                config::PanelConfig {
+                    strip_style: config::StripStyle::Twist,
+                    ..config
+                },
+            );
+            assert!(drawn(&panel) != knotwork);
+        }
+    }
+
+    /// The longest strip and the longest title there can be, on a screen as
+    /// wide as a 2560 pixel one at scale 1.5: every island still stands on its
+    /// own, with at least the usual gap to the next one.
+    #[test]
+    fn the_longest_strip_stays_clear_of_the_other_islands() {
+        use midgard::convert::ColorExt;
+        use midgard::style::container::SessionStatus::Done;
+        for strip_style in [
+            config::StripStyle::Knotwork,
+            config::StripStyle::Twist,
+            config::StripStyle::Beard,
+        ] {
+            let mut panel = agent_panel(
+                config::PanelConfig {
+                    strip_style,
+                    ..islands_config()
+                },
+                &[Done; 3],
+                &[Done; 3],
+            );
+            panel.columns = Columns::showing(40, 20);
+            panel
+                .window_title
+                .update(modules::window_title::Message::Updated(Some(
+                    "a window title of an ordinary kind that goes on and on".to_owned(),
+                )));
+
+            let sizes = &panel.theme.sizes;
+            let screen = 1706.0;
+            let width = screen - 2.0 * sizes.panel_margin_ledger;
+            let size = iced::Size::new(width, sizes.panel_pill);
+            let pixels = testing::pixels(size, panel.islands_view());
+
+            // Along a line just under the top edge, above everything inside
+            // the islands, there is only their ground and what is between.
+            let ground = panel.theme.ground(Chrome::Shell).surface.base;
+            let [r, g, b, _] = ground.into_iced().into_rgba8();
+            let per_row = (width * 2.0) as usize;
+            let row = &pixels.as_chunks::<4>().0[per_row * 4..per_row * 5];
+            let islands: Vec<_> = row
+                .chunk_by(|a, b| a == b)
+                .map(|run| (run[0][..3] == [r, g, b], run.len() as f32 / 2.0))
+                .collect();
+            // The mark, the title, the clock, the strip and the sessions.
+            assert_eq!(islands.iter().filter(|(island, _)| *island).count(), 5);
+            for (island, length) in islands {
+                assert!(island || length >= sizes.island_gap, "{strip_style:?}");
+            }
+        }
     }
 
     /// The popover has a section per listed agent, so it goes when the lists

@@ -14,7 +14,7 @@ module lists and compose the same per-module views — see
 [theme](#themes).
 
 <!-- screenshot: ledger style — one floating bar at the top edge, mark+media left,
-     clock+niri-column-dashes centered, AI island/tray/volume/network/battery
+     clock+niri-column-braid centered, AI island/tray/volume/network/battery
      right, wallpaper visible only outside the bar -->
 
 <!-- screenshot: islands style — separate clusters over wallpaper, same module content as
@@ -149,8 +149,8 @@ Keys of `[panel]`: `style` (`"ledger"` / `"islands"`), `edge` (`"top"` / `"botto
 `center` / `right` module-list arrays, `mark`
 (`"builtin:mannaz"` (default) / `"builtin:mannaz-plain"` / `"builtin:horns"` /
 `"builtin:notch"` / `"file:<path>"` / `"none"`), `launcher`,
-`claude-icon`, `ai-style` (`"tint"` (default) / `"badge"` / `"tile"`), and a
-`[panel.window-title]` table (`max-chars`, `overflow`):
+`claude-icon`, `ai-style` (`"tint"` (default) / `"badge"` / `"tile"`), `strip-style`
+(`"knotwork"` (default) / `"twist"` / `"beard"`), and a `[panel.window-title]` table (`max-chars`, `overflow`):
 
 ```toml
 [panel]
@@ -170,6 +170,7 @@ mark = "builtin:mannaz"
 launcher = "fuzzel"
 claude-icon = "anthropic"
 ai-style = "tint"
+strip-style = "knotwork"
 
 [panel.window-title]
 max-chars = 50
@@ -201,6 +202,21 @@ island takes the place of the first of the two; in the right region it always co
 Click anywhere on the island to open one popover: the Claude Code sessions and limits, then
 the Antigravity ones. Each row says the status in words. An agent that is not in the module
 lists is left out. A long list scrolls.
+
+### The column strip
+
+The `niri-columns` module shows the columns of the focused niri workspace as a braid, with
+one part for each column. The part of the focused column is longer and brighter. Up to 12
+columns show in full, around the focused one. When there are more, up to two dark parts at
+each end stand for the rest.
+
+`strip-style` picks the shape:
+
+| `strip-style` | Shape |
+|---|---|
+| `"knotwork"` (default) | Two strands with straight edges; the focused loop is filled |
+| `"twist"` | The same, with rounded strands |
+| `"beard"` | A plait of three strands; the focused part has thicker strands |
 
 ### Space around the panel
 

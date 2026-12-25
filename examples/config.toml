@@ -156,6 +156,15 @@ claude-icon = "anthropic"
 #   "tile"  - the icon on a square filled with the status color
 ai-style = "tint"
 
+# The shape of the braid that "niri-columns" draws, with one part for each
+# column of the focused workspace. The focused column's part is longer and
+# brighter. Past 12 columns, up to two dark parts at each end show that
+# there are more:
+#   "knotwork" - two strands with straight edges (the default, shown here)
+#   "twist"    - the same, with rounded strands
+#   "beard"    - a plait of three strands
+strip-style = "knotwork"
+
 # The focused window's title — the quiet text the "window-title" module
 # draws beside the mark (in islands mode it takes an island of its own
 # next to the mark's, appearing and vanishing with focus). It shows nothing

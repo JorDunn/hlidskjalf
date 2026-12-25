@@ -42,8 +42,8 @@
 //! consumer and not the other, so each derived value is compared against the
 //! last one sent and suppressed when it is unchanged:
 //!
-//! - the **dash row** ignores titles entirely (a title change folds into an
-//!   identical [`Placement`], see [`Strip::dashes`]), so spinner churn is
+//! - the **row of parts** ignores titles entirely (a title change folds into an
+//!   identical [`Placement`], see [`Strip::parts`]), so spinner churn is
 //!   silent for the minimap exactly as it was before this refactor;
 //! - the **focused title** ignores everything *but* the focused window's
 //!   title text, so a window opening on another workspace, a layout reshuffle
@@ -80,17 +80,17 @@ use niri_ipc::{Event, Reply, Request, Response, Window};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
-use super::columns::{self, ColumnDash, Columns};
+use super::columns::{self, ColumnPart, Columns};
 use super::window_title;
 
 /// What the bridge produces: one of its two consumers' own messages.
 ///
 /// Deliberately *not* a niri-shaped enum (`FocusChanged`, `WindowRetitled`,
 /// …). By the time a value leaves this file it is already the finished thing
-/// a module renders — a dash row, or a title string — so `main.rs`'s routing
+/// a module renders — a row of parts, or a title string — so `main.rs`'s routing
 /// is a two-arm `match` that adds no niri knowledge to the UI side. The same
 /// reasoning as `columns::Message` carrying the whole derived row rather than
-/// a single changed dash.
+/// a single changed part.
 #[derive(Debug, Clone)]
 pub enum Message {
     /// A freshly derived minimap row for `modules::columns`.
@@ -147,7 +147,7 @@ struct Placement {
     /// The window's 1-based column index, or `None` when it has no place in
     /// the scrolling layout — which is how niri reports **floating** windows.
     /// Floating windows are deliberately invisible to the minimap: they are
-    /// not part of the strip, so they get no dash.
+    /// not on the strip, so the braid has no part for them.
     column: Option<usize>,
 }
 
@@ -158,7 +158,7 @@ impl Placement {
             // `pos_in_scrolling_layout` is `(column index, tile index within
             // the column)`, both 1-based. Two windows stacked in one column
             // differ only in the tile index — which the minimap drops on the
-            // floor, because a column is one dash however many tiles it holds.
+            // floor, because a column is one part however many tiles it holds.
             column: window
                 .layout
                 .pos_in_scrolling_layout
@@ -167,7 +167,7 @@ impl Placement {
     }
 }
 
-/// The folded view of niri's state: everything needed to derive the dash row
+/// The folded view of niri's state: everything needed to derive the row of parts
 /// and the focused title, and nothing else.
 ///
 /// niri's event stream sends the full current state up front (a
@@ -270,14 +270,14 @@ impl Strip {
             Event::WindowFocusChanged { id } => {
                 self.focused_window = id;
             }
-            // The event that actually moves dashes around: niri batches new
+            // The event that actually moves parts around: niri batches new
             // layout for every window whose position changed (opening a
             // column shifts everything to its right by one index).
             //
             // An id we've never seen is ignored rather than inserted: without
             // a matching `WindowOpenedOrChanged` we would not know its
             // workspace, and a window with an unknown workspace can only add
-            // a phantom dash to whichever workspace we guessed.
+            // a phantom part to whichever workspace we guessed.
             Event::WindowLayoutsChanged { changes } => {
                 for (id, layout) in changes {
                     if let Some(placement) = self.windows.get_mut(&id) {
@@ -291,23 +291,23 @@ impl Strip {
         }
     }
 
-    /// Derives the dash row for the focused workspace.
+    /// Derives the row of parts for the focused workspace.
     ///
     /// Pure function of the folded state — no I/O, no clock, no globals —
     /// which is what lets the tests drive whole event sequences through
     /// [`Strip::apply`] and assert on the picture that comes out.
-    fn dashes(&self) -> Vec<ColumnDash> {
+    fn parts(&self) -> Vec<ColumnPart> {
         // No focused workspace (nothing folded yet, or every output went
         // away) → nothing to draw.
         let Some(workspace) = self.focused_workspace else {
             return Vec::new();
         };
 
-        // One dash per *distinct* column: a column holding three stacked
+        // One part per *distinct* column: a column holding three stacked
         // tiles is still one column, so sort + dedup rather than counting
         // windows. niri's indices are positional and contiguous today, but
         // deriving the row from the set that actually exists means a gap
-        // would degrade into "one fewer dash" instead of a panic.
+        // would degrade into "one fewer part" instead of a panic.
         let mut columns: Vec<usize> = self
             .windows
             .values()
@@ -319,7 +319,7 @@ impl Strip {
 
         // The focused *column*, not the focused window: a focused window on
         // another workspace, or a focused floating window (no column), leaves
-        // the strip with no terracotta dash — correct, because in both cases
+        // the strip with no focused part — correct, because in both cases
         // no column on this strip is the live one.
         let focused = self
             .focused_window
@@ -327,7 +327,7 @@ impl Strip {
             .filter(|placement| placement.workspace == Some(workspace))
             .and_then(|placement| placement.column);
 
-        columns::build_dashes(&columns, focused)
+        columns::build_parts(&columns, focused)
     }
 
     /// The focused window's title, or `None` when there is no focused window
@@ -341,9 +341,9 @@ impl Strip {
     /// absent case to handle. `trim` because a title of pure whitespace is
     /// empty to a reader even though it isn't to `str::is_empty`.
     ///
-    /// Unlike [`Self::dashes`] this is *not* filtered to the focused
+    /// Unlike [`Self::parts`] this is *not* filtered to the focused
     /// workspace: the focused window is by definition on the focused
-    /// workspace, and a floating window (which has no dash) still has a title
+    /// workspace, and a floating window (which has no part) still has a title
     /// worth showing.
     fn focused_title(&self) -> Option<String> {
         let id = self.focused_window?;
@@ -517,7 +517,7 @@ async fn run_session(socket_path: &OsStr, sender: &mut mpsc::Sender<Message>) ->
         // here producing values identical to the last, and stop dead —
         // separately, so a title change that leaves the strip alone wakes
         // only the title module and vice versa.
-        let columns = Columns::from_dashes(strip.dashes());
+        let columns = Columns::from_parts(strip.parts());
         if last_columns != columns {
             if sender
                 .send(Message::Columns(columns::Message::Updated(columns.clone())))
@@ -632,23 +632,23 @@ mod tests {
     }
 
     fn states(strip: &Strip) -> Vec<DashState> {
-        strip.dashes().iter().map(|dash| dash.state).collect()
+        strip.parts().iter().map(|part| part.state).collect()
     }
 
     fn columns_of(strip: &Strip) -> Vec<usize> {
-        strip.dashes().iter().map(|dash| dash.column).collect()
+        strip.parts().iter().map(|part| part.column).collect()
     }
 
     // -- the fold ----------------------------------------------------------
 
     #[test]
     fn empty_state_renders_nothing() {
-        assert!(Strip::default().dashes().is_empty());
+        assert!(Strip::default().parts().is_empty());
         assert_eq!(Strip::default().focused_title(), None);
     }
 
     #[test]
-    fn one_dash_per_column_with_the_focused_one_live() {
+    fn one_part_per_column_with_the_focused_one_live() {
         let strip = primed_strip();
         assert_eq!(columns_of(&strip), vec![1, 2, 3]);
         assert_eq!(
@@ -658,15 +658,15 @@ mod tests {
     }
 
     #[test]
-    fn stacked_windows_share_one_column_dash() {
+    fn stacked_windows_share_one_column_part() {
         let mut strip = primed_strip();
-        // A second tile in column 2: same column, so still three dashes.
+        // A second tile in column 2: same column, so still three parts.
         strip.apply(opened_or_changed(&window_json(13, 1, Some(2), false)));
         assert_eq!(columns_of(&strip), vec![1, 2, 3]);
     }
 
     #[test]
-    fn floating_windows_get_no_dash() {
+    fn floating_windows_get_no_part() {
         let mut strip = primed_strip();
         strip.apply(opened_or_changed(&window_json(14, 1, None, true)));
         // Three columns still, and nothing is live: the focused window is
@@ -702,7 +702,7 @@ mod tests {
     }
 
     #[test]
-    fn focus_change_moves_the_live_dash() {
+    fn focus_change_moves_the_live_part() {
         let mut strip = primed_strip();
         strip.apply(event(r#"{"WindowFocusChanged":{"id":12}}"#));
         assert_eq!(
@@ -736,7 +736,7 @@ mod tests {
                       "window_offset_in_tile":[0.0,0.0]}]]}}"#,
         ));
         assert_eq!(columns_of(&strip), vec![2, 3, 4]);
-        // Window 10 is still focused, and it is still the leftmost dash.
+        // Window 10 is still focused, and it is still the leftmost part.
         assert_eq!(
             states(&strip),
             vec![DashState::Focused, DashState::Rest, DashState::Rest]
@@ -777,7 +777,7 @@ mod tests {
             workspace_json(2, false)
         )));
         // No workspace is focused any more → nothing to mirror.
-        assert!(strip.dashes().is_empty());
+        assert!(strip.parts().is_empty());
     }
 
     #[test]
@@ -787,7 +787,7 @@ mod tests {
         // second) and the derived row must come out byte-identical so the
         // worker stays silent.
         let mut strip = primed_strip();
-        let before = strip.dashes();
+        let before = strip.parts();
 
         strip.apply(opened_or_changed(&titled_window_json(
             10,
@@ -797,13 +797,13 @@ mod tests {
             r#""⠂""#,
         )));
 
-        assert_eq!(strip.dashes(), before);
+        assert_eq!(strip.parts(), before);
     }
 
     #[test]
     fn unrelated_events_leave_the_strip_alone() {
         let mut strip = primed_strip();
-        let before = strip.dashes();
+        let before = strip.parts();
         for line in [
             r#"{"KeyboardLayoutSwitched":{"idx":1}}"#,
             r#"{"OverviewOpenedOrClosed":{"is_open":true}}"#,
@@ -814,7 +814,7 @@ mod tests {
         ] {
             strip.apply(event(line));
         }
-        assert_eq!(strip.dashes(), before);
+        assert_eq!(strip.parts(), before);
     }
 
     // -- the focused title -------------------------------------------------
@@ -920,7 +920,7 @@ mod tests {
         assert_eq!(strip.focused_title(), None);
     }
 
-    /// A floating window has no dash but still has a title: the two derived
+    /// A floating window has no part but still has a title: the two derived
     /// values answer different questions and must not be filtered alike.
     #[test]
     fn a_floating_focused_window_still_names_itself() {
@@ -932,7 +932,7 @@ mod tests {
             true,
             r#""Volume Control""#,
         )));
-        assert!(!strip.dashes().iter().any(|d| d.state == DashState::Focused));
+        assert!(!strip.parts().iter().any(|d| d.state == DashState::Focused));
         assert_eq!(strip.focused_title().as_deref(), Some("Volume Control"));
     }
 }
