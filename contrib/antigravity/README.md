@@ -25,11 +25,17 @@ below), and the script is now wired into `settings.json.example`'s chain.
 
 ## The bus schema
 
-Session bus, object path `/io/saola/Antigravity`, interface
-`io.saola.Antigravity1` (must match `src/modules/antigravity.rs`'s
+Session bus, object path `/io/nodetwo/Midgard/Antigravity1`, interface
+`io.nodetwo.Midgard.Antigravity1` (must match `src/modules/antigravity.rs`'s
 `ANTIGRAVITY_PATH`/`ANTIGRAVITY_INTERFACE` constants exactly — a separate
-interface from `io.saola.ClaudeCode1` so the two agents' sessions can never
+interface from `io.nodetwo.Midgard.ClaudeCode1` so the two agents' sessions can never
 collide in one fold):
+
+**Update the scripts and the panel at the same time.** These are broadcast
+signals: if the two use different bus names, the panel shows nothing and neither
+side reports an error. Hooks or a statusline that run the scripts straight from a
+checkout change as soon as the checkout is updated, before the new panel is
+installed.
 
 - `StatusChanged(conversation_id: s, status: s, transcript_path: s)` — one
   per conversation, emitted both by `emit.sh` from agy's hooks and by
@@ -68,7 +74,8 @@ collide in one fold):
    hooks are a wholly separate file from agy settings. Strip the `//`-keyed
    comment fields first (they are valid JSON but not part of agy's schema).
    Fill in the real absolute path to `emit.sh` if this repo isn't checked
-   out at `~/Developer/saola-panel`.
+   out at `~/Developer/hlidskjalf` (a checkout cloned before the rename is
+   usually still `~/Developer/saola-panel`).
 2. `chmod +x contrib/antigravity/emit.sh contrib/antigravity/statusline.sh`
    (already done in this checkout — verify both survived if you copy the
    files elsewhere).

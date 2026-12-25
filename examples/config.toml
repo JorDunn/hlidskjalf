@@ -1,4 +1,4 @@
-# saola-panel configuration — the [panel] table of config.toml
+# hlidskjalf (midgard-panel) configuration — the [panel] table of config.toml
 #
 # This is documentation, not the live config: the panel never reads this
 # file. Copy whichever parts you want into ~/.config/midgard/config.toml,

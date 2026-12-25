@@ -1,4 +1,4 @@
-//! saola-panel — the Saola desktop's status bar.
+//! hlidskjalf — the Midgard desktop's status bar, also installed as `midgard-panel`.
 //!
 //! One **floating bar** — not an edge-to-edge strip. The layer-shell
 //! surface still anchors to three edges (so it stretches with the output),
@@ -337,7 +337,7 @@ fn boot_theme_error() -> Option<midgard::theme::ThemeError> {
 /// The stderr line for a theme that could not be loaded, in the shape the
 /// `config.toml` warnings have: what is wrong, then what the panel does.
 fn refused_theme_warning(error: &midgard::theme::ThemeError, outcome: &str) -> String {
-    format!("saola-panel: the selected theme cannot be used ({error}) — {outcome}")
+    format!("hlidskjalf: the selected theme cannot be used ({error}) — {outcome}")
 }
 
 /// The geometry of one layer-shell surface: everything the wlr-layer-shell
@@ -861,7 +861,7 @@ enum Message {
     /// the right region, per the style guide's module order.
     Tray(modules::tray::Message),
     /// Wraps `modules::notifications::Message` — a fresh reading of
-    /// `io.saola.Notifications1`'s four properties, the daemon going away, or
+    /// `io.nodetwo.Midgard.Notifications1`'s four properties, the daemon going away, or
     /// one of the bell's two clicks. The **third** variant `Panel::update`
     /// delegates wholesale (the two agent modules are the others), and the
     /// first whose module answers with a `Task`: its clicks are remote calls
@@ -1141,7 +1141,7 @@ struct Panel {
     /// the right region.
     claude_code: ClaudeCode,
     /// The same thing again for Antigravity (`agy`) sessions, fed by its own
-    /// `io.saola.Antigravity1` worker; starts as `Antigravity::default()`
+    /// `io.nodetwo.Midgard.Antigravity1` worker; starts as `Antigravity::default()`
     /// (nothing heard from → renders nothing). Deliberately a second field
     /// rather than a generalized "agents" collection — see
     /// `modules::antigravity`'s doc comment for the standalone-copy decision.
@@ -1722,7 +1722,7 @@ impl Panel {
                     // An empty (or all-whitespace) `launcher` string. Warn
                     // once per click rather than silently doing nothing —
                     // this is a config problem, not a transient condition.
-                    eprintln!("saola-panel: launcher command is empty — nothing to run");
+                    eprintln!("hlidskjalf: launcher command is empty — nothing to run");
                     return Task::none();
                 };
                 match std::process::Command::new(program).args(parts).spawn() {
@@ -1743,7 +1743,7 @@ impl Panel {
                         self.launcher_child = Some(child);
                     }
                     Err(err) => {
-                        eprintln!("saola-panel: failed to launch \"{launcher}\": {err}");
+                        eprintln!("hlidskjalf: failed to launch \"{launcher}\": {err}");
                     }
                 }
                 Task::none()
@@ -2221,7 +2221,7 @@ impl Panel {
             self.brightness.subscription().map(Message::Brightness),
             self.claude_code.subscription().map(Message::ClaudeCode),
             // A second signal-listener worker on the same session bus,
-            // watching `io.saola.Antigravity1` instead. `Subscription::run`
+            // watching `io.nodetwo.Midgard.Antigravity1` instead. `Subscription::run`
             // keys on the *function pointer*, so these two are distinct
             // subscriptions and both stay alive — near-identical bodies do not
             // collapse into one.
@@ -3179,7 +3179,7 @@ mod tests {
     /// A config file that isn't there: the folder doesn't exist, and nothing
     /// is watched until a subscription runs.
     fn no_config_file() -> config::ConfigFile {
-        config::ConfigFile::open(Some(std::path::Path::new("/nonexistent/saola-panel-test")))
+        config::ConfigFile::open(Some(std::path::Path::new("/nonexistent/hlidskjalf-test")))
     }
 
     /// `Panel::new` with the given config, no CLI flags, no config file,
@@ -4417,7 +4417,7 @@ mod tests {
     /// A broken save keeps the settings the panel has, whatever they are.
     #[test]
     fn a_refused_file_keeps_the_running_settings() {
-        let dir = std::env::temp_dir().join(format!("saola-panel-refused-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("hlidskjalf-refused-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config.toml"), "[panel]\nedge = = 1\n").unwrap();
         let error = midgard_config::Config::in_dir(&dir)
@@ -4584,7 +4584,7 @@ mod tests {
     fn a_refused_theme_is_reported_with_its_error() {
         let error = ThemeError::ThemeNotFound { id: "nope".into() };
         let warning = refused_theme_warning(&error, "keeping the current theme");
-        assert!(warning.starts_with("saola-panel: "), "{warning}");
+        assert!(warning.starts_with("hlidskjalf: "), "{warning}");
         assert!(warning.contains(&error.to_string()), "{warning}");
         assert!(warning.contains("keeping the current theme"), "{warning}");
     }

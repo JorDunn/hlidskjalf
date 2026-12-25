@@ -1,7 +1,7 @@
 {
   "statusLine": {
     "type": "command",
-    "command": "$HOME/Developer/saola-panel/contrib/claude-code/statusline.sh"
+    "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/statusline.sh"
   },
   "hooks": {
     "SessionStart": [
@@ -10,7 +10,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh idle"
+            "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh idle"
           }
         ]
       }
@@ -21,7 +21,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh working"
+            "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh working"
           }
         ]
       }
@@ -32,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh subagent"
+            "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh subagent"
           }
         ]
       }
@@ -43,7 +43,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh subagent-done"
+            "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh subagent-done"
           }
         ]
       }
@@ -54,7 +54,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh done"
+            "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh done"
           }
         ]
       }
@@ -65,7 +65,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh attention"
+            "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh attention"
           }
         ]
       }
@@ -76,7 +76,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh attention"
+            "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh attention"
           }
         ]
       }
@@ -87,7 +87,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh ended"
+            "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh ended"
           }
         ]
       }

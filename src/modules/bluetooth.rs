@@ -736,7 +736,7 @@ mod tests {
     // ---------------------------------------------------------------
     // The live-bus test. `#[ignore]`d, so `cargo test` (and CI) skip it:
     //
-    //     cargo test --bin saola-panel -- --ignored bluetooth
+    //     cargo test --bin hlidskjalf -- --ignored bluetooth
     //
     // Unlike `tray/watcher.rs`'s live test (which claims a well-known name
     // and therefore needs a *private* bus), this one is strictly read-only

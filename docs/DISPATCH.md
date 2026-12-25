@@ -7,7 +7,7 @@ lives in the `github-orchestrator` skill; keep only this repo's facts here.
 
 -   Owner: JorDunn
 -   Project: 2
--   Repo: JorDunn/saola-panel
+-   Repo: JorDunn/hlidskjalf
 -   Promotion: epic
 -   Waiting: #5
 
@@ -84,14 +84,15 @@ slot as usual.
 
 ## Release notes
 
--   **Releases are held until the move to libmidgard 2.0 (#4) is done.** The
-    feature commits on `main` since `saola-panel-v0.2.1` ship together with
-    it. Until then, open no `dev` to `main` release PR, and leave any
-    `chore: release` PR that release-plz opens on `main` unmerged.
+-   **Releases are held until the apps that share the D-Bus names are ready.**
+    Open no `dev` to `main` release PR until JorDunn/saola-notifications#4 and
+    JorDunn/saola-capture#2 are ready to release: the new D-Bus names (#27) only
+    work with matching releases. Until then, also leave any `chore: release`
+    PR that release-plz opens on `main` unmerged.
 -   release-plz runs only on `main`. Each push there makes it open or update
     its `chore: release` PR (version bump and changelog); merging that PR
-    creates the `saola-panel-v*` tag. Never bump the version or edit
-    `CHANGELOG.md` by hand.
+    creates the `v*` tag (`saola-panel-v*` up to 0.3.0). Never bump the version
+    or edit `CHANGELOG.md` by hand.
 -   After the hold, Jordan merges the `dev` to `main` release PR with a merge
     commit, and then the `chore: release` PR. Level `dev` with `main` once the
     tag exists.

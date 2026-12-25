@@ -1,9 +1,11 @@
-# saola-panel
+# hlidskjalf
 
-The status bar for **Saola**, a Linux desktop environment written in Rust, targeting the
-**niri** Wayland compositor via wlr-layer-shell. Themed entirely from
-[libmidgard](https://github.com/JorDunn/libmidgard) — the one place the Saola look is
-defined; this panel hardcodes no color or size of its own.
+Hlidskjalf is the panel of **Midgard**, a Linux desktop environment written in Rust,
+targeting the **niri** Wayland compositor via wlr-layer-shell. It is themed entirely from
+[libmidgard](https://github.com/JorDunn/libmidgard) — the one place the Midgard look is
+defined; this panel hardcodes no color or size of its own. Its command and package name
+is `hlidskjalf`; `midgard-panel` is an alias for the command. Releases up to 0.3.0 were
+called `saola-panel`; see [Coming from saola-panel](#coming-from-saola-panel).
 
 Two layout styles, one renderer: **ledger** (one floating bar, left / center / right) and
 **islands** (separate solid clusters floating over the wallpaper). Both read the same
@@ -25,6 +27,10 @@ cargo build
 cargo test
 cargo run
 ```
+
+`cargo install --path .` installs `hlidskjalf` only. The `midgard-panel` alias is a
+symlink that the Arch package adds; for a cargo install, make it yourself with
+`ln -s hlidskjalf ~/.cargo/bin/midgard-panel`.
 
 The panel reads its settings from the `[panel]` table of `~/.config/midgard/config.toml`
 (see [Configuring it](#configuring-it)). Everything about its layout — style, edge,
@@ -55,15 +61,39 @@ there — so change `contrib/aur/`, not a downloaded copy.
 
 ### Running under systemd
 
-The usual way to start the panel is a `spawn-at-startup "saola-panel"` line in niri's
+The usual way to start the panel is a `spawn-at-startup "hlidskjalf"` line in niri's
 config, and nothing more is required. For niri sessions managed by systemd
 (`niri-session` starts `graphical-session.target` and imports `WAYLAND_DISPLAY` /
-`NIRI_SOCKET` into the user environment), `contrib/systemd/saola-panel.service` is a
+`NIRI_SOCKET` into the user environment), `contrib/systemd/midgard-panel.service` is a
 user unit that adds crash auto-restart, journal logging, and clean teardown when the
 session ends. The Arch package installs it to `/usr/lib/systemd/user/`, so
-`systemctl --user enable --now saola-panel.service` works out of the box; for a cargo
+`systemctl --user enable --now midgard-panel.service` works out of the box; for a cargo
 install, copy it to `~/.config/systemd/user/`, point `ExecStart` at your binary
-(e.g. `%h/.cargo/bin/saola-panel`), and `systemctl --user daemon-reload` first.
+(e.g. `%h/.cargo/bin/hlidskjalf`), and `systemctl --user daemon-reload` first.
+
+### Coming from saola-panel
+
+The panel was renamed from `saola-panel`. Nothing starts it under the old name any more,
+so change these by hand:
+
+- **niri config:** change `spawn-at-startup "saola-panel"` to
+  `spawn-at-startup "hlidskjalf"` (or `"midgard-panel"`).
+- **systemd:** if you enabled the old unit, disable it before you remove the old package,
+  then enable the new one:
+
+  ```bash
+  systemctl --user disable --now saola-panel.service   # --now also stops the old panel
+  # install the new package, then:
+  systemctl --user daemon-reload
+  systemctl --user enable --now midgard-panel.service
+  ```
+
+- **Arch package:** `makepkg -si` with the new `PKGBUILD` asks whether to remove
+  `saola-panel`. Answer yes. The default answer is no, so do not use `--noconfirm`.
+- **cargo install:** run `cargo uninstall saola-panel`, then install again.
+
+Settings stay where they are, in the `[panel]` table of `config.toml`, and the D-Bus
+names do not contain the program name.
 
 ### Build dependencies
 
@@ -208,10 +238,10 @@ the question this should let you answer at a glance.
 | Volume | PulseAudio client protocol over `pipewire-pulse`, via `libpulse-binding` | The one **thread bridge** in this codebase — a dedicated OS thread owns libpulse's C mainloop; every other D-Bus module is an async task. |
 | Network (Wi-Fi) | iwd, system D-Bus (`net.connman.iwd`) | Jordan runs iwd, not NetworkManager — this panel never speaks NetworkManager, overriding the style guide's own NetworkManager mention. |
 | Battery | UPower, system D-Bus (`org.freedesktop.UPower`) | Hidden on a machine with no battery. |
-| Claude Code | custom broadcast signal, session D-Bus (`io.saola.ClaudeCode1`) | No service to poll — a hook script fires one signal and exits. See [Claude Code integration](#claude-code-integration) below. |
-| Antigravity (`agy`) | custom broadcast signal, session D-Bus (`io.saola.Antigravity1`) | Same shape as Claude Code, fed by both hooks and agy's own statusline. See [Antigravity integration](#antigravity-integration) below. |
+| Claude Code | custom broadcast signal, session D-Bus (`io.nodetwo.Midgard.ClaudeCode1`) | No service to poll — a hook script fires one signal and exits. See [Claude Code integration](#claude-code-integration) below. |
+| Antigravity (`agy`) | custom broadcast signal, session D-Bus (`io.nodetwo.Midgard.Antigravity1`) | Same shape as Claude Code, fed by both hooks and agy's own statusline. See [Antigravity integration](#antigravity-integration) below. |
 | Tray (SNI) | StatusNotifierItem/Watcher, session D-Bus (`org.kde.StatusNotifierWatcher`) | The panel **serves** the watcher if nothing else on the session does, rather than only consuming one — the first module to own a bus name. |
-| Notifications | `io.saola.Notifications1` properties, session D-Bus | Bell glyph plus count; the notification centre and popups are `saola-notifications`' own surfaces, not this panel's. See [Notifications integration](#notifications-integration) below and [`contrib/notifications/README.md`](contrib/notifications/README.md). |
+| Notifications | `io.nodetwo.Midgard.Notifications1` properties, session D-Bus | Bell glyph plus count; the notification centre and popups are `saola-notifications`' own surfaces, not this panel's. See [Notifications integration](#notifications-integration) below and [`contrib/notifications/README.md`](contrib/notifications/README.md). |
 
 Popover content (quick settings, tray context menus) is not a bar module — it reads the
 bar modules' own state (`Volume`, `Media`, the tray registry) directly; see
@@ -223,9 +253,14 @@ The Claude Code pill (right region, immediately left of the Antigravity pill) tr
 Claude Code sessions via a small broadcast-signal protocol, not by watching Claude
 Code's own process or files:
 
-- **Bus**: session bus · **path** `/io/saola/ClaudeCode` · **interface**
-  `io.saola.ClaudeCode1` · **signal** `StatusChanged(session_id: s, status: s)`, where
+- **Bus**: session bus · **path** `/io/nodetwo/Midgard/ClaudeCode1` · **interface**
+  `io.nodetwo.Midgard.ClaudeCode1` · **signal**
+  `StatusChanged(session_id: s, status: s)`, where
   `status` ∈ `working | attention | idle | ended`.
+- **Update the scripts and the panel at the same time.** These are broadcast signals: if
+  the two use different bus names, the pill stays empty and neither side reports an
+  error. Hooks that run the scripts straight from a checkout change as soon as the
+  checkout is updated, before the new panel is installed.
 - [`contrib/claude-code/emit.sh`](contrib/claude-code/emit.sh) is the hook-side emitter:
   a `busctl --user emit` one-liner that reads the session id from
   `$CLAUDE_CODE_SESSION_ID` (falling back to the hook's stdin JSON) and exits. It never
@@ -241,22 +276,22 @@ into the `"hooks"` key of `~/.claude/settings.json`:
   "hooks": {
     "UserPromptSubmit": [
       { "matcher": "", "hooks": [
-        { "type": "command", "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh working" }
+        { "type": "command", "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh working" }
       ] }
     ],
     "Notification": [
       { "matcher": "", "hooks": [
-        { "type": "command", "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh attention" }
+        { "type": "command", "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh attention" }
       ] }
     ],
     "Stop": [
       { "matcher": "", "hooks": [
-        { "type": "command", "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh idle" }
+        { "type": "command", "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh idle" }
       ] }
     ],
     "SessionEnd": [
       { "matcher": "", "hooks": [
-        { "type": "command", "command": "$HOME/Developer/saola-panel/contrib/claude-code/emit.sh ended" }
+        { "type": "command", "command": "$HOME/Developer/hlidskjalf/contrib/claude-code/emit.sh ended" }
       ] }
     ]
   }
@@ -264,8 +299,10 @@ into the `"hooks"` key of `~/.claude/settings.json`:
 ```
 
 Mapping: `UserPromptSubmit → working`, `Notification → attention`, `Stop → idle`,
-`SessionEnd → ended`. The command path is hardcoded to this repo's location on Jordan's
-machine (`$HOME/Developer/saola-panel/...`) — update it if the repo ever moves. After
+`SessionEnd → ended`. The command paths assume a checkout at
+`~/Developer/hlidskjalf` — put your own checkout's path there. A checkout cloned before the
+rename is usually still `~/Developer/saola-panel`, and hooks that point there keep
+working. After
 merging, run a real Claude Code session in any other project and watch the pill: it
 should show nothing while idle-only, `working` during generation, and `input?` on a
 permission prompt.
@@ -274,10 +311,11 @@ permission prompt.
 
 The Antigravity pill (immediately right of the Claude Code one) tracks `agy` — Google's
 Antigravity CLI — sessions over the same broadcast-signal pattern, on its own interface
-(`io.saola.Antigravity1`) so the two agents' sessions can never collide in one fold. It
-is a full copy of the Claude Code module, not a shared core — [`contrib/antigravity/`](contrib/antigravity)
-and its own [README](contrib/antigravity/README.md) are the source of truth for the wire
-schema and every install detail; this section only points at the two manual steps.
+(`io.nodetwo.Midgard.Antigravity1`) so the two agents' sessions can never collide in one
+fold. It is a full copy of the Claude Code module, not a shared core —
+[`contrib/antigravity/`](contrib/antigravity) and its own
+[README](contrib/antigravity/README.md) are the source of truth for the wire schema and
+every install detail; this section only points at the two manual steps.
 
 **Manual setup, Jordan's, not automated by this repo:**
 
@@ -302,9 +340,9 @@ Code's popover does.
 
 The bell sits in the right region, as the rightmost pill — directly above where the
 notification centre opens. It is a readout plus two remote calls against
-`saola-notifications`' bar-facing D-Bus interface (`io.saola.Notifications1`). It hosts
-no notification surface of its own: the daemon owns the notification centre and every
-popup. Left click sends `ToggleCentre()`; right click toggles Do Not Disturb
+`saola-notifications`' bar-facing D-Bus interface (`io.nodetwo.Midgard.Notifications1`).
+It hosts no notification surface of its own: the daemon owns the notification centre and
+every popup. Left click sends `ToggleCentre()`; right click toggles Do Not Disturb
 (`SetDnd`). The bell renders nothing when the daemon isn't running, and re-attaches on
 its own when the daemon starts.
 

@@ -14,13 +14,13 @@
 //! # The frozen contract (the daemon's half)
 //!
 //! Canonical text: `saola-notifications`' own `contrib/notifications/README.md`
-//! (its README's §"`io.saola.Notifications1` (frozen contract)" points there) —
+//! (its README's §"`io.nodetwo.Midgard.Notifications1` (frozen contract)" points there) —
 //! verified against its `src/dbus.rs` on 2026-09-05, and pointed at from this
 //! repo's `contrib/notifications/README.md`. The half this module actually
 //! touches:
 //!
-//! - Session bus. Bus name **`io.saola.Notifications1`**, object path
-//!   **`/io/saola/Notifications1`**, interface **`io.saola.Notifications1`** —
+//! - Session bus. Bus name **`io.nodetwo.Midgard.Notifications1`**, object path
+//!   **`/io/nodetwo/Midgard/Notifications1`**, interface **`io.nodetwo.Midgard.Notifications1`** —
 //!   the `1` suffix is on all three, which is unusual enough to be worth
 //!   saying out loud (every other interface in this panel suffixes only the
 //!   interface name).
@@ -125,7 +125,7 @@ use crate::icons::{self, Icon};
 /// The daemon's well-known bus name. Also — unusually — the interface name
 /// and the tail of the object path; see the module doc comment's contract
 /// section.
-const NOTIFICATIONS_BUS_NAME: &str = "io.saola.Notifications1";
+const NOTIFICATIONS_BUS_NAME: &str = "io.nodetwo.Midgard.Notifications1";
 
 /// The notification module's own message type (the per-module shape — see
 /// `modules::clock::Message` for the full teaching note). `main.rs` nests
@@ -169,9 +169,9 @@ pub enum Message {
 /// mirror of it, and declaring calls nothing here will ever make would invite
 /// exactly the scope creep the module doc comment rules out.
 #[zbus::proxy(
-    interface = "io.saola.Notifications1",
-    default_service = "io.saola.Notifications1",
-    default_path = "/io/saola/Notifications1"
+    interface = "io.nodetwo.Midgard.Notifications1",
+    default_service = "io.nodetwo.Midgard.Notifications1",
+    default_path = "/io/nodetwo/Midgard/Notifications1"
 )]
 trait Notifications {
     /// Opens the centre when it is closed, closes it when it is open.
@@ -469,7 +469,7 @@ async fn send_set_dnd(manual: bool) -> zbus::Result<()> {
 /// `modules::brightness`) — so this is `eprintln!` behind a name, kept as a
 /// function purely so the prefix is written once.
 fn warn(message: std::fmt::Arguments<'_>) {
-    eprintln!("saola-panel: notifications: {message}");
+    eprintln!("hlidskjalf: notifications: {message}");
 }
 
 /// Builds the async stream the subscription runs. See `battery.rs`'s
@@ -697,6 +697,26 @@ async fn serve(
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_daemon_is_looked_for_under_the_midgard_names() {
+        use zbus::proxy::Defaults;
+
+        const NAME: &str = "io.nodetwo.Midgard.Notifications1";
+        assert_eq!(NOTIFICATIONS_BUS_NAME, NAME);
+        assert_eq!(
+            NotificationsProxy::DESTINATION.as_ref().map(|n| n.as_str()),
+            Some(NAME)
+        );
+        assert_eq!(
+            NotificationsProxy::INTERFACE.as_ref().map(|n| n.as_str()),
+            Some(NAME)
+        );
+        assert_eq!(
+            NotificationsProxy::PATH.as_ref().map(|p| p.as_str()),
+            Some("/io/nodetwo/Midgard/Notifications1")
+        );
+    }
+
     /// A present module in one specific state, so each test below reads as
     /// the scenario it pins rather than a wall of struct literals.
     fn present(count: u32, dnd_active: bool, dnd_manual: bool, centre_open: bool) -> Notifications {
@@ -831,10 +851,10 @@ mod tests {
     // ---------------------------------------------------------------
     // The live-bus test. `#[ignore]`d, so `cargo test` (and CI) skip it:
     //
-    //     cargo test --bin saola-panel -- --ignored notifications
+    //     cargo test --bin hlidskjalf -- --ignored notifications
     //
     // It needs a **session** bus on which nothing owns
-    // `io.saola.Notifications1` — it stands one up itself, from a
+    // `io.nodetwo.Midgard.Notifications1` — it stands one up itself, from a
     // `#[zbus::interface]` mirroring the daemon's frozen contract, and takes
     // the name down again at the end. If the real daemon is already running it
     // bows out rather than fighting for the name (the daemon's claim is
@@ -862,7 +882,7 @@ mod tests {
         count: u32,
     }
 
-    #[zbus::interface(name = "io.saola.Notifications1")]
+    #[zbus::interface(name = "io.nodetwo.Midgard.Notifications1")]
     impl StandIn {
         async fn toggle_centre(&self) {}
 
@@ -896,7 +916,7 @@ mod tests {
             .ok()?
             .name(NOTIFICATIONS_BUS_NAME)
             .ok()?
-            .serve_at("/io/saola/Notifications1", StandIn { count })
+            .serve_at("/io/nodetwo/Midgard/Notifications1", StandIn { count })
             .ok()?
             .build()
             .await
@@ -914,12 +934,12 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs a session bus with nothing owning io.saola.Notifications1"]
+    #[ignore = "needs a session bus with nothing owning io.nodetwo.Midgard.Notifications1"]
     fn the_worker_attaches_detaches_and_re_attaches_around_a_real_bus_name() {
         let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
         runtime.block_on(async {
             let Some(daemon) = serve_stand_in(3).await else {
-                eprintln!("skipping: io.saola.Notifications1 is already owned");
+                eprintln!("skipping: io.nodetwo.Midgard.Notifications1 is already owned");
                 return;
             };
 

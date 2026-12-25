@@ -770,7 +770,7 @@ async fn send_player_command(bus_name: String, command: PlayerCommand) {
         PlayerCommand::Previous => proxy.previous().await,
     };
     if let Err(error) = result {
-        eprintln!("saola-panel: media control failed: {error}");
+        eprintln!("hlidskjalf: media control failed: {error}");
     }
 }
 

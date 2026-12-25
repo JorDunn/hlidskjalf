@@ -34,7 +34,7 @@
     "commands racing to read it would mean only one ever sees the payload.",
     "See emit.sh's header comment for the full reasoning."
   ],
-  "name": "saola-panel-antigravity",
+  "name": "hlidskjalf-antigravity",
   "enabled": true,
   "hooks": {
     "PreInvocation": [
@@ -43,7 +43,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/Developer/saola-panel/contrib/antigravity/emit.sh working",
+            "command": "$HOME/Developer/hlidskjalf/contrib/antigravity/emit.sh working",
             "timeout": 5
           }
         ]
@@ -55,7 +55,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/Developer/saola-panel/contrib/antigravity/emit.sh done",
+            "command": "$HOME/Developer/hlidskjalf/contrib/antigravity/emit.sh done",
             "timeout": 5
           }
         ]

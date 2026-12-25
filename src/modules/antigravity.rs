@@ -63,8 +63,8 @@
 //!
 //! - Session bus (`Connection::session()`) — agy runs as Jordan, from
 //!   Jordan's terminal; there is no system service anywhere in this picture.
-//! - Object path `/io/saola/Antigravity` ([`ANTIGRAVITY_PATH`]).
-//! - Interface `io.saola.Antigravity1` ([`ANTIGRAVITY_INTERFACE`]).
+//! - Object path `/io/nodetwo/Midgard/Antigravity1` ([`ANTIGRAVITY_PATH`]).
+//! - Interface `io.nodetwo.Midgard.Antigravity1` ([`ANTIGRAVITY_INTERFACE`]).
 //! - Signal `StatusChanged(conversation_id: s, status: s, transcript_path: s)`
 //!   ([`STATUS_MEMBER`]), `status` one of `"working"`, `"attention"`,
 //!   `"done"`, `"idle"`, `"seen"`, `"ended"` (plus the two forward-compatible
@@ -115,7 +115,7 @@
 //!   context window, which is what lets the popover draw a fill gauge no
 //!   Claude Code readout has.
 //!
-//! Identical signatures to `io.saola.ClaudeCode1`, deliberately — the wire is
+//! Identical signatures to `io.nodetwo.Midgard.ClaudeCode1`, deliberately — the wire is
 //! the one place the two agents genuinely are the same, so the listener is a
 //! straight copy and only the interface name differs.
 //!
@@ -236,15 +236,15 @@ pub enum Message {
 /// listens on. Not a service path in the UPower/iwd sense (nothing is
 /// *hosted* there) — it's just the fixed address a broadcast signal claims to
 /// have come from. Deliberately distinct from `claude.rs`'s
-/// `/io/saola/ClaudeCode`.
-const ANTIGRAVITY_PATH: &str = "/io/saola/Antigravity";
+/// `/io/nodetwo/Midgard/ClaudeCode1`.
+const ANTIGRAVITY_PATH: &str = "/io/nodetwo/Midgard/Antigravity1";
 
 /// The signal's interface. Versioned (`1`) per the D-Bus convention of baking
 /// a revision number into a custom interface name, so a future breaking
 /// change to the argument shape can ship as `...1` + `...2` coexisting rather
 /// than an in-place break.
 ///
-/// A **separate interface** from `io.saola.ClaudeCode1` rather than a shared
+/// A **separate interface** from `io.nodetwo.Midgard.ClaudeCode1` rather than a shared
 /// one with an agent-name argument (Jordan, 2026-08-14): two agents' session
 /// ids are unrelated namespaces, and separate interfaces make it structurally
 /// impossible for one agent's conversation to land in the other's fold.
@@ -255,7 +255,7 @@ const ANTIGRAVITY_PATH: &str = "/io/saola/Antigravity";
 /// invocation) the session bus hands its short-lived connection. There is no
 /// stable sender to filter on, by design; the interface + path + member triple
 /// is the whole identity of this signal.
-const ANTIGRAVITY_INTERFACE: &str = "io.saola.Antigravity1";
+const ANTIGRAVITY_INTERFACE: &str = "io.nodetwo.Midgard.Antigravity1";
 
 /// The per-conversation status signal: `StatusChanged(conversation_id: s,
 /// status: s, transcript_path: s)`.
@@ -364,7 +364,7 @@ pub struct Tokens {
 /// warns against. That finding still stands and is *why* [`Tokens`] rides a
 /// signal instead: the numbers come off the statusline, not off disk.
 /// [`Session::transcript`] itself is untouched (stage 25's storage stays, for
-/// wire schema symmetry with `io.saola.ClaudeCode1` — see the module doc
+/// wire schema symmetry with `io.nodetwo.Midgard.ClaudeCode1` — see the module doc
 /// comment's schema section); only this row-request type stops carrying it
 /// onward.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1160,6 +1160,27 @@ mod tests {
     use super::*;
     use iced::advanced::subscription::into_recipes;
     use midgard::theme::{Mode, ResolveOptions, ThemeFile, INDEX_TOML};
+
+    /// These are broadcast signals: a name that differs by one character
+    /// fails silently, so both halves are pinned here.
+    #[test]
+    fn the_signals_are_heard_on_the_midgard_names() {
+        assert_eq!(ANTIGRAVITY_PATH, "/io/nodetwo/Midgard/Antigravity1");
+        assert_eq!(ANTIGRAVITY_INTERFACE, "io.nodetwo.Midgard.Antigravity1");
+    }
+
+    #[test]
+    fn every_contrib_script_emit_uses_the_names_the_panel_listens_on() {
+        let expected = format!("busctl --user emit {ANTIGRAVITY_PATH} {ANTIGRAVITY_INTERFACE} ");
+        for script in [
+            include_str!("../../contrib/antigravity/emit.sh"),
+            include_str!("../../contrib/antigravity/statusline.sh"),
+        ] {
+            let emits = script.matches("busctl --user emit ").count();
+            assert!(emits > 0, "the script emits nothing");
+            assert_eq!(script.matches(&expected).count(), emits);
+        }
+    }
 
     /// Transcript-less fold — the shape most status tests in this module want,
     /// kept as a shim so those read as the status-fold tests they are. The
