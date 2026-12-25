@@ -34,9 +34,10 @@ left / center (clock) / right (status pills) — keep this outer layout swappabl
 Islands style (floating pill clusters) can be added later as a mode.
 
 D-Bus modules (battery = UPower, Wi-Fi = iwd, media = MPRIS, tray = SNI, Claude Code =
-`io.saola.ClaudeCode1` signals, Antigravity = `io.saola.Antigravity1` signals,
-notifications = `io.saola.Notifications1` properties) use async zbus proxies/streams
-feeding iced subscriptions via stream channels — never blocking calls on the UI thread.
+`io.nodetwo.Midgard.ClaudeCode1` signals, Antigravity =
+`io.nodetwo.Midgard.Antigravity1` signals, notifications =
+`io.nodetwo.Midgard.Notifications1` properties) use async zbus proxies/streams feeding
+iced subscriptions via stream channels — never blocking calls on the UI thread.
 Non-D-Bus signal sources have their own bridges: libpulse (volume) runs on a dedicated
 thread pushing snapshots through an unbounded channel
 ("thread bridge", handoff 10); niri IPC reads JSON lines from `$NIRI_SOCKET` through the

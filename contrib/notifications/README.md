@@ -1,7 +1,7 @@
 # contrib/notifications
 
 This file is a pointer, not a copy. The full, frozen wire contract for
-`io.saola.Notifications1` lives in a separate repository. Read it here:
+`io.nodetwo.Midgard.Notifications1` lives in a separate repository. Read it here:
 [`saola-notifications`'s `contrib/notifications/README.md`](https://github.com/JorDunn/saola-notifications/blob/main/contrib/notifications/README.md).
 That file gives the bus name, the object path, and the full method and
 property table. This file does not copy that table. A second copy
@@ -10,6 +10,10 @@ would drift from the real one over time.
 This file states only the panel's own half: how
 `src/modules/notifications.rs` reads those properties, how it draws
 the bell, and the smoke test that proves the link works end to end.
+
+**Update the panel and `saola-notifications` at the same time.** Both must use the
+`io.nodetwo.Midgard` names. With a mix of old and new names, the bell does not
+show. The scripts in the other `contrib/` directories must also match the panel.
 
 ## What the panel shows
 
@@ -52,7 +56,7 @@ onto `HasUrgent` once that release ships.
 
 ## Show nothing, then come back
 
-When no process owns the `io.saola.Notifications1` bus name, the bell
+When no process owns the `io.nodetwo.Midgard.Notifications1` bus name, the bell
 shows nothing at all. There is no gap, and no placeholder glyph. The
 module watches `org.freedesktop.DBus`'s `NameOwnerChanged` signal for
 that name. The module re-attaches on its own, with no panel restart,
@@ -78,8 +82,8 @@ With the real daemon, or a stand-in for it:
 systemctl --user start saola-notifications   # or: cargo run, in that repo
 cargo run
 notify-send "hello"                          # count text appears beside the bell
-busctl --user call io.saola.Notifications1 /io/saola/Notifications1 \
-  io.saola.Notifications1 SetDnd b true      # glyph becomes bell-off, quiet
+busctl --user call io.nodetwo.Midgard.Notifications1 /io/nodetwo/Midgard/Notifications1 \
+  io.nodetwo.Midgard.Notifications1 SetDnd b true      # glyph becomes bell-off, quiet
 systemctl --user stop saola-notifications    # bell vanishes; no gap, no crash
 systemctl --user start saola-notifications   # bell returns, with no panel restart
 ```

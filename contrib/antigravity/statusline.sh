@@ -41,7 +41,8 @@
 #   }
 #
 # Three signals fire per invocation, all on the session bus, object path
-# /io/saola/Antigravity, interface io.saola.Antigravity1 (must match
+# /io/nodetwo/Midgard/Antigravity1, interface
+# io.nodetwo.Midgard.Antigravity1 (must match
 # antigravity.rs's ANTIGRAVITY_PATH/ANTIGRAVITY_INTERFACE constants):
 #
 # 1. StatusChanged(conversation_id: s, status: s, transcript_path: s).
@@ -223,7 +224,7 @@ fi
 # No conversation id, no fold key, no signal — same "nothing to key on"
 # posture as emit.sh's own missing-id path.
 if [[ -n "$CONVERSATION_ID" ]]; then
-    busctl --user emit /io/saola/Antigravity io.saola.Antigravity1 StatusChanged sss \
+    busctl --user emit /io/nodetwo/Midgard/Antigravity1 io.nodetwo.Midgard.Antigravity1 StatusChanged sss \
         "$CONVERSATION_ID" "$STATUS" "$TRANSCRIPT_PATH" || true
 fi
 
@@ -258,7 +259,7 @@ if [[ -n "$GEMINI_FRAC" && -n "$GEMINI_RESET_IN" && -n "$THREEP_FRAC" && -n "$TH
     read -r THREEP_PCT THREEP_RESETS_AT <<<"$(quota_signal "$THREEP_FRAC" "$THREEP_RESET_IN" "$NOW")"
 
     if [[ -n "$GEMINI_PCT" && -n "$GEMINI_RESETS_AT" && -n "$THREEP_PCT" && -n "$THREEP_RESETS_AT" ]]; then
-        busctl --user emit /io/saola/Antigravity io.saola.Antigravity1 UsageChanged dtdt \
+        busctl --user emit /io/nodetwo/Midgard/Antigravity1 io.nodetwo.Midgard.Antigravity1 UsageChanged dtdt \
             "$GEMINI_PCT" "$GEMINI_RESETS_AT" "$THREEP_PCT" "$THREEP_RESETS_AT" || true
     fi
 fi
@@ -273,7 +274,7 @@ CONTEXT_SIZE="$(field '.context_window.context_window_size')"
 # counts but no id has nothing to fold onto and is skipped just like a
 # payload missing any one of the three counts.
 if [[ -n "$CONVERSATION_ID" && -n "$INPUT_TOKENS" && -n "$OUTPUT_TOKENS" && -n "$CONTEXT_SIZE" ]]; then
-    busctl --user emit /io/saola/Antigravity io.saola.Antigravity1 TokensChanged sttt \
+    busctl --user emit /io/nodetwo/Midgard/Antigravity1 io.nodetwo.Midgard.Antigravity1 TokensChanged sttt \
         "$CONVERSATION_ID" "$INPUT_TOKENS" "$OUTPUT_TOKENS" "$CONTEXT_SIZE" || true
 fi
 

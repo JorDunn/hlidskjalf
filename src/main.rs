@@ -861,7 +861,7 @@ enum Message {
     /// the right region, per the style guide's module order.
     Tray(modules::tray::Message),
     /// Wraps `modules::notifications::Message` — a fresh reading of
-    /// `io.saola.Notifications1`'s four properties, the daemon going away, or
+    /// `io.nodetwo.Midgard.Notifications1`'s four properties, the daemon going away, or
     /// one of the bell's two clicks. The **third** variant `Panel::update`
     /// delegates wholesale (the two agent modules are the others), and the
     /// first whose module answers with a `Task`: its clicks are remote calls
@@ -1141,7 +1141,7 @@ struct Panel {
     /// the right region.
     claude_code: ClaudeCode,
     /// The same thing again for Antigravity (`agy`) sessions, fed by its own
-    /// `io.saola.Antigravity1` worker; starts as `Antigravity::default()`
+    /// `io.nodetwo.Midgard.Antigravity1` worker; starts as `Antigravity::default()`
     /// (nothing heard from → renders nothing). Deliberately a second field
     /// rather than a generalized "agents" collection — see
     /// `modules::antigravity`'s doc comment for the standalone-copy decision.
@@ -2221,7 +2221,7 @@ impl Panel {
             self.brightness.subscription().map(Message::Brightness),
             self.claude_code.subscription().map(Message::ClaudeCode),
             // A second signal-listener worker on the same session bus,
-            // watching `io.saola.Antigravity1` instead. `Subscription::run`
+            // watching `io.nodetwo.Midgard.Antigravity1` instead. `Subscription::run`
             // keys on the *function pointer*, so these two are distinct
             // subscriptions and both stay alive — near-identical bodies do not
             // collapse into one.

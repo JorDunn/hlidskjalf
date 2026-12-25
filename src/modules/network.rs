@@ -76,8 +76,8 @@ const STATION_INTERFACE: &str = "net.connman.iwd.Station";
 
 /// Where the panel serves its own [`SignalLevelAgent`] object. Any path is
 /// allowed (iwd only ever hands it back to us), so this follows the crate's
-/// `io.saola` namespace rather than borrowing iwd's.
-const SIGNAL_AGENT_PATH: &str = "/io/saola/panel/SignalLevelAgent";
+/// `io.nodetwo.Midgard` namespace rather than borrowing iwd's.
+const SIGNAL_AGENT_PATH: &str = "/io/nodetwo/Midgard/Panel/SignalLevelAgent";
 
 /// The RSSI thresholds (dBm, **descending** — iwd rejects any other order)
 /// the signal-level agent is registered with. Nine thresholds cut the range

@@ -56,8 +56,14 @@
 #
 # The bus schema this emits against (must match src/modules/claude.rs's
 # CLAUDE_CODE_PATH/CLAUDE_CODE_INTERFACE/STATUS_MEMBER constants):
-#   session bus, path /io/saola/ClaudeCode, interface io.saola.ClaudeCode1,
+#   session bus, path /io/nodetwo/Midgard/ClaudeCode1,
+#   interface io.nodetwo.Midgard.ClaudeCode1,
 #   signal StatusChanged(session_id: s, status: s, transcript_path: s).
+#
+# Update this script and the panel at the same time. These are broadcast
+# signals: if the two use different bus names, the panel shows nothing and
+# neither side reports an error. A setup that runs this script straight from
+# a checkout changes as soon as the checkout is updated.
 #
 # The same interface carries a second signal, UsageChanged (the account's
 # rate-limit gauges, 2026-08-01) — emitted by statusline.sh in this
@@ -142,5 +148,5 @@ fi
 # invocation, a stripped-down container) `busctl` fails — swallowed here
 # for the same "don't disrupt Claude Code over a missing status pill"
 # reason as the missing-session-id case above.
-busctl --user emit /io/saola/ClaudeCode io.saola.ClaudeCode1 StatusChanged sss \
+busctl --user emit /io/nodetwo/Midgard/ClaudeCode1 io.nodetwo.Midgard.ClaudeCode1 StatusChanged sss \
     "$SESSION_ID" "$STATUS" "$TRANSCRIPT" || true

@@ -208,10 +208,10 @@ the question this should let you answer at a glance.
 | Volume | PulseAudio client protocol over `pipewire-pulse`, via `libpulse-binding` | The one **thread bridge** in this codebase — a dedicated OS thread owns libpulse's C mainloop; every other D-Bus module is an async task. |
 | Network (Wi-Fi) | iwd, system D-Bus (`net.connman.iwd`) | Jordan runs iwd, not NetworkManager — this panel never speaks NetworkManager, overriding the style guide's own NetworkManager mention. |
 | Battery | UPower, system D-Bus (`org.freedesktop.UPower`) | Hidden on a machine with no battery. |
-| Claude Code | custom broadcast signal, session D-Bus (`io.saola.ClaudeCode1`) | No service to poll — a hook script fires one signal and exits. See [Claude Code integration](#claude-code-integration) below. |
-| Antigravity (`agy`) | custom broadcast signal, session D-Bus (`io.saola.Antigravity1`) | Same shape as Claude Code, fed by both hooks and agy's own statusline. See [Antigravity integration](#antigravity-integration) below. |
+| Claude Code | custom broadcast signal, session D-Bus (`io.nodetwo.Midgard.ClaudeCode1`) | No service to poll — a hook script fires one signal and exits. See [Claude Code integration](#claude-code-integration) below. |
+| Antigravity (`agy`) | custom broadcast signal, session D-Bus (`io.nodetwo.Midgard.Antigravity1`) | Same shape as Claude Code, fed by both hooks and agy's own statusline. See [Antigravity integration](#antigravity-integration) below. |
 | Tray (SNI) | StatusNotifierItem/Watcher, session D-Bus (`org.kde.StatusNotifierWatcher`) | The panel **serves** the watcher if nothing else on the session does, rather than only consuming one — the first module to own a bus name. |
-| Notifications | `io.saola.Notifications1` properties, session D-Bus | Bell glyph plus count; the notification centre and popups are `saola-notifications`' own surfaces, not this panel's. See [Notifications integration](#notifications-integration) below and [`contrib/notifications/README.md`](contrib/notifications/README.md). |
+| Notifications | `io.nodetwo.Midgard.Notifications1` properties, session D-Bus | Bell glyph plus count; the notification centre and popups are `saola-notifications`' own surfaces, not this panel's. See [Notifications integration](#notifications-integration) below and [`contrib/notifications/README.md`](contrib/notifications/README.md). |
 
 Popover content (quick settings, tray context menus) is not a bar module — it reads the
 bar modules' own state (`Volume`, `Media`, the tray registry) directly; see
@@ -223,9 +223,14 @@ The Claude Code pill (right region, immediately left of the Antigravity pill) tr
 Claude Code sessions via a small broadcast-signal protocol, not by watching Claude
 Code's own process or files:
 
-- **Bus**: session bus · **path** `/io/saola/ClaudeCode` · **interface**
-  `io.saola.ClaudeCode1` · **signal** `StatusChanged(session_id: s, status: s)`, where
+- **Bus**: session bus · **path** `/io/nodetwo/Midgard/ClaudeCode1` · **interface**
+  `io.nodetwo.Midgard.ClaudeCode1` · **signal**
+  `StatusChanged(session_id: s, status: s)`, where
   `status` ∈ `working | attention | idle | ended`.
+- **Update the scripts and the panel at the same time.** These are broadcast signals: if
+  the two use different bus names, the pill stays empty and neither side reports an
+  error. Hooks that run the scripts straight from a checkout change as soon as the
+  checkout is updated, before the new panel is installed.
 - [`contrib/claude-code/emit.sh`](contrib/claude-code/emit.sh) is the hook-side emitter:
   a `busctl --user emit` one-liner that reads the session id from
   `$CLAUDE_CODE_SESSION_ID` (falling back to the hook's stdin JSON) and exits. It never
@@ -274,10 +279,11 @@ permission prompt.
 
 The Antigravity pill (immediately right of the Claude Code one) tracks `agy` — Google's
 Antigravity CLI — sessions over the same broadcast-signal pattern, on its own interface
-(`io.saola.Antigravity1`) so the two agents' sessions can never collide in one fold. It
-is a full copy of the Claude Code module, not a shared core — [`contrib/antigravity/`](contrib/antigravity)
-and its own [README](contrib/antigravity/README.md) are the source of truth for the wire
-schema and every install detail; this section only points at the two manual steps.
+(`io.nodetwo.Midgard.Antigravity1`) so the two agents' sessions can never collide in one
+fold. It is a full copy of the Claude Code module, not a shared core —
+[`contrib/antigravity/`](contrib/antigravity) and its own
+[README](contrib/antigravity/README.md) are the source of truth for the wire schema and
+every install detail; this section only points at the two manual steps.
 
 **Manual setup, Jordan's, not automated by this repo:**
 
@@ -302,9 +308,9 @@ Code's popover does.
 
 The bell sits in the right region, as the rightmost pill — directly above where the
 notification centre opens. It is a readout plus two remote calls against
-`saola-notifications`' bar-facing D-Bus interface (`io.saola.Notifications1`). It hosts
-no notification surface of its own: the daemon owns the notification centre and every
-popup. Left click sends `ToggleCentre()`; right click toggles Do Not Disturb
+`saola-notifications`' bar-facing D-Bus interface (`io.nodetwo.Midgard.Notifications1`).
+It hosts no notification surface of its own: the daemon owns the notification centre and
+every popup. Left click sends `ToggleCentre()`; right click toggles Do Not Disturb
 (`SetDnd`). The bell renders nothing when the daemon isn't running, and re-attaches on
 its own when the daemon starts.
 

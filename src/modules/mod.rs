@@ -69,7 +69,7 @@
 //! pattern" and "prefer explicit code over clever abstraction". Two agents
 //! isn't enough duplication to earn a shared core; a third would be the point
 //! to revisit that. The two modules watch two *different* D-Bus interfaces
-//! (`io.saola.ClaudeCode1` vs `io.saola.Antigravity1`) precisely so neither
+//! (`io.nodetwo.Midgard.ClaudeCode1` vs `io.nodetwo.Midgard.Antigravity1`) precisely so neither
 //! agent's sessions can land in the other's fold. The one genuinely new piece
 //! of logic is its `"seen"` status: agy has no `SessionStart` hook, so its
 //! statusline — which re-broadcasts several times a second — seeds the dot
