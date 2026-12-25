@@ -82,10 +82,10 @@ island), and popover infrastructure (one open at a time) with quick settings.
   connected-and-transferring…) is `interaction.active` per this rule — never a new color,
   no green/red status colors. The one scoped exception (decided 2026-07-31, worded to
   cover a second agent on 2026-08-14): the five session-status semaphore colors from
-  libmidgard (style guide §3, "The session semaphore"), used by the per-session status
-  dots. The five status colors may also tint an agent's brand icon or fill its session
-  tile, in the panel's AI island only. They're still never used on controls, buttons, rows
-  or borders. The rule stands everywhere else.
+  libmidgard (style guide §3, "The session semaphore"), used *only* by the Claude Code and
+  Antigravity modules' per-session status dots. The five status colors may also tint an
+  agent's brand icon or fill its session tile, in the panel's AI island only. They're still
+  never used on controls, buttons, rows or borders. The rule stands everywhere else.
 - On the bar, that rule applies at the *element* scale, not the pill scale (concept 4b):
   status modules are bare `text.primary` icon + text directly on the
   ground; `interaction.active` marks live states as a small accent (glyph, dot,
