@@ -10,7 +10,7 @@
 # daemon-reload`.
 #
 # This unit was called saola-panel.service. If you enabled it, run
-# `systemctl --user disable saola-panel.service` and then enable this one.
+# `systemctl --user disable --now saola-panel.service` and then enable this one.
 
 [Unit]
 Description=Midgard panel (hlidskjalf) — status bar for the Midgard desktop

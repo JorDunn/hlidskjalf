@@ -82,7 +82,7 @@ so change these by hand:
   then enable the new one:
 
   ```bash
-  systemctl --user disable saola-panel.service
+  systemctl --user disable --now saola-panel.service   # --now also stops the old panel
   # install the new package, then:
   systemctl --user daemon-reload
   systemctl --user enable --now midgard-panel.service
