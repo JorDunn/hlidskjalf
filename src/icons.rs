@@ -44,9 +44,9 @@ use iced::widget::svg::{Handle, Style};
 use iced::widget::{svg, Svg};
 use iced::Color;
 
-/// One embedded icon asset. Each variant is one 24×24 Lucide SVG (or, for
-/// the two `Mark*` variants, the Saola mark from style guide §9) living
-/// under `assets/icons/`.
+/// One embedded icon asset. Each variant is one 24×24 SVG living under
+/// `assets/icons/`: a Lucide icon or a brand mark. The Midgard marks are not
+/// here; `modules::mark` takes those from libmidgard.
 ///
 /// Adding an icon: drop the `.svg` file in `assets/icons/` with
 /// `stroke-width="2.75"` baked in, add a variant here, add its `bytes()`
@@ -123,16 +123,6 @@ pub enum Icon {
     /// role) rather than a colored one.
     Bell,
     BellOff,
-    /// The "horns" mark: two splaying strokes. Chosen by
-    /// `mark = "builtin:horns"`.
-    MarkHorns,
-    /// The alternative mark: a broken ring with a dot at the break, style
-    /// guide §9. Chosen by `mark = "builtin:notch"` in `config.toml`: the config
-    /// stage delivered on Stage 8's promise, so `crate::config` parses that
-    /// string into `MarkSource::BuiltinNotch` and `mark.rs` renders this
-    /// variant for it. The default mark is not here: it is libmidgard's
-    /// `MarkMannaz`.
-    MarkNotch,
 }
 
 impl Icon {
@@ -170,8 +160,6 @@ impl Icon {
             Icon::Antigravity => include_bytes!("../assets/icons/antigravity.svg"),
             Icon::Bell => include_bytes!("../assets/icons/bell.svg"),
             Icon::BellOff => include_bytes!("../assets/icons/bell-off.svg"),
-            Icon::MarkHorns => include_bytes!("../assets/icons/mark-horns.svg"),
-            Icon::MarkNotch => include_bytes!("../assets/icons/mark-notch.svg"),
         }
     }
 
@@ -213,7 +201,7 @@ mod tests {
 
     /// Every embedded icon, so the tests below can walk the whole asset set
     /// without a second hand-maintained list of bytes.
-    const ALL: [Icon; 31] = [
+    const ALL: [Icon; 29] = [
         Icon::Volume2,
         Icon::Volume1,
         Icon::Volume,
@@ -243,8 +231,6 @@ mod tests {
         Icon::Antigravity,
         Icon::Bell,
         Icon::BellOff,
-        Icon::MarkHorns,
-        Icon::MarkNotch,
     ];
 
     /// Every embedded asset that still uses a stroke at all — i.e. `ALL`
@@ -267,7 +253,7 @@ mod tests {
     /// would mean redrawing somebody else's logo. The exemption is for
     /// *brand marks and solid glyphs only*; a Lucide icon that turns up here
     /// is a mistake, not a fourth exemption.
-    const STROKE_ONLY: [Icon; 27] = [
+    const STROKE_ONLY: [Icon; 25] = [
         Icon::Volume2,
         Icon::Volume1,
         Icon::Volume,
@@ -293,8 +279,6 @@ mod tests {
         Icon::BluetoothOff,
         Icon::Bell,
         Icon::BellOff,
-        Icon::MarkHorns,
-        Icon::MarkNotch,
     ];
 
     /// The solid-filled assets — the ones exempted from the stroke-width

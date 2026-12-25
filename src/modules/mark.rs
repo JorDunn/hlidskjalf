@@ -60,40 +60,27 @@
 //! has no business owning a child process; see that arm's own comment for
 //! the zombie-process teaching note.
 //!
-//! Cross-repo flag (recorded, not acted on — see PLAN.md Stage 8 and the
-//! Stage 8 handoff): this icon, like the rest of `src/icons.rs`, is embedded
-//! panel-locally for now. The launcher, greeter, and lock screen will all
-//! need the same mark asset eventually, at which point it (and the other
-//! Lucide assets) belong in `libmidgard` or a dedicated `saola-icons`
-//! crate — moving them there later is a mechanical import swap, not a
-//! redesign, so this stage doesn't attempt it speculatively.
-//!
 //! # Stage 14: the mark becomes configurable
 //!
 //! `mark = "builtin:mannaz" | "builtin:mannaz-plain" | "builtin:horns" |
 //! "builtin:notch" | "file:…" | "none"` in
 //! `config.toml` (see `crate::config::MarkSource`) picks which glyph this
 //! module draws — the state struct went from a zero-field unit struct to
-//! one field (`source`) to hold that choice. The two Mannaz marks are
-//! libmidgard's own (`midgard::icon`), drawn at the theme's
-//! `geometry.stroke.icon`. `BuiltinHorns`/`BuiltinNotch`
-//! still route through `crate::icons`' embedded-asset machinery exactly as
-//! before; `File` is the first thing in this crate to build an
-//! `iced::widget::svg::Handle` from a *runtime* path
-//! (`Handle::from_path`) rather than `include_bytes!` — see `view`'s doc
-//! comment for why that means going around `icons::icon` for this one case
-//! (that helper only knows about compile-time-embedded assets, and a
-//! user-supplied path is the opposite of that by definition) while still
-//! reusing the exact same tinting trick (`svg::Style { color }`).
+//! one field (`source`) to hold that choice. The built-in marks are
+//! libmidgard's own, drawn with `midgard::icon::heavy_mark`: larger than the
+//! other bar icons and with a heavy line, so the mark stands out (style guide
+//! §9, "The mark"). `File` is the one mark built from a *runtime* path
+//! (`Handle::from_path`). It gets the same size and tint, but keeps its own
+//! drawing: its lines are the user's.
 
 use iced::widget::{button, container, svg, Space};
 use iced::{Center, Element, Fill, Subscription};
 use midgard::convert::ColorExt;
+use midgard::icon::{heavy_mark, Icon};
 use midgard::theme::PADDINGS;
 use midgard::{style, Chrome, Theme};
 
 use crate::config::{MarkSource, PanelStyle, DEFAULT_LAUNCHER};
-use crate::icons::{self, Icon};
 
 /// The mark module's own message type (per-module `Message` pattern — see
 /// `clock::Message`'s doc comment for the full rationale). One variant,
@@ -152,22 +139,14 @@ impl Mark {
     /// terracotta — the one rule only applies to controls that *have* an
     /// active state.
     ///
-    /// Sized at `sizes.icon_bar` (15px) — CLAUDE.md's "zero hardcoded
-    /// sizes" rule applies here exactly as it does to colors.
     ///
-    /// `MarkSource::File` is the one branch that doesn't go through
-    /// `icons::icon`: that helper's `Icon` enum is a closed set of
-    /// `include_bytes!`-embedded assets resolved at *compile* time, and a
-    /// user's `file:~/.icons/arch.svg` path is only known at *runtime* (it
-    /// isn't even guaranteed to exist). `svg::Handle::from_path` is the
-    /// direct iced equivalent of `Handle::from_memory` for that case; the
-    /// same `.style(|_, _| svg::Style { color: Some(color) })` tinting
-    /// trick `icons::icon` uses applies unchanged (see that module's doc
-    /// comment for the exact rasterizer mechanics), so a file-based mark
-    /// still respects the theme's ivory tint rather than whatever color the
-    /// SVG file itself happens to specify. A path that doesn't resolve to a
-    /// valid SVG is a render-time decode failure inside resvg, not
-    /// something this module can validate ahead of time.
+    /// Sized at `sizes.icon_bar_mark`, whatever the source. A
+    /// `MarkSource::File` path is only known at *runtime* (it isn't even
+    /// guaranteed to exist), so it is drawn with iced's own `svg` widget. The
+    /// `svg::Style { color }` there replaces the file's colors with the
+    /// theme's (see `crate::icons` for the mechanics). A path that doesn't
+    /// resolve to a valid SVG is a render-time decode failure inside resvg,
+    /// not something this module can validate ahead of time.
     /// Whether this module would draw anything right now — the presence
     /// question `Panel::island_view` asks before spending an island pill on
     /// a module. `mark = "none"` in `config.toml` is the one absent case; every
@@ -199,16 +178,13 @@ impl Mark {
     /// circle in Classic and leaves it square in Index.
     pub fn view(&self, theme: &Theme, style: PanelStyle) -> Element<'_, Message> {
         let color = theme.ground(Chrome::Shell).text.primary.into_iced();
-        let size = theme.sizes.icon_bar;
+        let size = theme.sizes.icon_bar_mark;
+        let builtin = |kind| heavy_mark(theme, kind, size, color).into();
         let glyph: Element<'_, Message> = match &self.source {
-            MarkSource::BuiltinMannaz => {
-                midgard::icon(theme, midgard::Icon::MarkMannaz, size, color).into()
-            }
-            MarkSource::BuiltinMannazPlain => {
-                midgard::icon(theme, midgard::Icon::MarkMannazPlain, size, color).into()
-            }
-            MarkSource::BuiltinHorns => icons::icon(Icon::MarkHorns, size, color).into(),
-            MarkSource::BuiltinNotch => icons::icon(Icon::MarkNotch, size, color).into(),
+            MarkSource::BuiltinMannaz => builtin(Icon::MarkMannaz),
+            MarkSource::BuiltinMannazPlain => builtin(Icon::MarkMannazPlain),
+            MarkSource::BuiltinHorns => builtin(Icon::MarkHorns),
+            MarkSource::BuiltinNotch => builtin(Icon::MarkNotch),
             MarkSource::File(path) => svg(svg::Handle::from_path(path))
                 .width(size)
                 .height(size)
@@ -241,7 +217,7 @@ impl Mark {
         // - Ledger: the hit area is sized like the clock's ledger pill —
         //   same `panel_pill_clock` height, same `pill_button` side
         //   padding (see `clock::Clock::ledger_pill`) — because a bare
-        //   15px glyph directly on the bar is a fiddly click target. The
+        //   glyph directly on the bar is a fiddly click target. The
         //   inner `container` + `Fill`/`Center` is how a fixed-size svg
         //   gets vertically centred inside the taller button (an svg,
         //   unlike `text`, has no `align_y` of its own).
@@ -286,5 +262,74 @@ impl Mark {
     /// other module gets.
     pub fn subscription(&self) -> Subscription<Message> {
         Subscription::none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::widget::Svg;
+    use midgard::theme::Mode;
+
+    /// The pixels of `element`, in the middle of a square of the ledger bar.
+    fn drawn<'a>(theme: &Theme, element: impl Into<Element<'a, Message>>) -> Vec<u8> {
+        let ground = theme.ground(Chrome::Shell).surface.base.into_iced();
+        let bar = container(element.into())
+            .center(Fill)
+            .style(move |_| container::Style::default().background(ground));
+        let side = theme.sizes.panel_bar;
+        crate::testing::pixels(iced::Size::new(side, side), bar)
+    }
+
+    /// Every built-in mark is the library's heavy drawing at the mark's size.
+    #[test]
+    fn every_builtin_mark_is_large_and_heavy() {
+        let theme = Theme::index(Mode::Dark);
+        let color = theme.ground(Chrome::Shell).text.primary.into_iced();
+        let ground = drawn(&theme, Space::new());
+        for (source, kind) in [
+            (MarkSource::BuiltinMannaz, Icon::MarkMannaz),
+            (MarkSource::BuiltinMannazPlain, Icon::MarkMannazPlain),
+            (MarkSource::BuiltinHorns, Icon::MarkHorns),
+            (MarkSource::BuiltinNotch, Icon::MarkNotch),
+        ] {
+            let mark = Mark::new(source, None);
+            let shown = drawn(&theme, mark.view(&theme, PanelStyle::Ledger));
+            let wanted: Svg<'_> = heavy_mark(&theme, kind, theme.sizes.icon_bar_mark, color);
+            assert!(shown == drawn(&theme, wanted), "{kind:?}");
+            assert!(shown != ground, "{kind:?}");
+        }
+    }
+
+    /// An SVG from the user fills the same square, and its lines stay as they
+    /// are: here a frame one unit thick.
+    #[test]
+    fn a_mark_from_a_file_gets_the_size_and_keeps_its_drawing() {
+        let path = std::env::temp_dir().join(format!("hlidskjalf-mark-{}.svg", std::process::id()));
+        std::fs::write(
+            &path,
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" \
+             viewBox=\"0 0 24 24\"><rect x=\"0.5\" y=\"0.5\" width=\"23\" height=\"23\" \
+             fill=\"none\" stroke=\"red\" stroke-width=\"1\"/></svg>",
+        )
+        .expect("the file is written");
+        let theme = Theme::index(Mode::Dark);
+        let mark = Mark::new(MarkSource::File(path.clone()), None);
+        let pixels = drawn(&theme, mark.view(&theme, PanelStyle::Ledger));
+        let _ = std::fs::remove_file(&path);
+
+        let color = theme.ground(Chrome::Shell).text.primary.into_iced();
+        let [r, g, b, _] = color.into_rgba8();
+        let lit = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| pixel[..3] == [r, g, b])
+            .count();
+        // The picture has two pixels per logical pixel.
+        let outer = (theme.sizes.icon_bar_mark * 2.0) as usize;
+        // One unit of the 24 in the drawing, on both sides.
+        let inner = outer - 2 * (outer / 24);
+        assert_eq!(lit, outer * outer - inner * inner);
     }
 }
