@@ -1,10 +1,11 @@
 //! Popover infrastructure — **one** floating ink panel, at most, ever.
 //!
 //! Spec §8: a popover is opaque ink at `radius.popover` (30) with the
-//! ground's popover elevation, sitting `sizes.popover_top` (72) below the
-//! screen edge the panel is on — realized as a 6 px margin under the panel's
-//! 66 px reservation, see `SurfaceGeometry::of` in `main.rs` — and
-//! `sizes.popover_width` (440) wide. It grows
+//! ground's popover elevation, sitting just past the strip the panel
+//! reserves, so the window-side padding away from the panel (see
+//! `SurfaceGeometry::of` in `main.rs` for this and for when
+//! `sizes.popover_top` still counts). It is `sizes.popover_width` (440)
+//! wide and grows
 //! *away* from the panel, never overlaps the control that opened it, and
 //! **only one is open at a time — opening one closes the others.**
 //!

@@ -17,8 +17,8 @@
 # Every knob below is optional. If a knob (or the whole table) is missing,
 # the panel falls back to exactly the values shown here — this example
 # *is* the built-in default, written out for reference, not a
-# recommendation to override everything. Two knobs (`margin` and `height`)
-# are shown *commented out*: their defaults are design-system tokens rather
+# recommendation to override everything. Five knobs (the four `padding-*`
+# and `height`) are shown *commented out*: their defaults are design-system tokens rather
 # than fixed numbers, so writing them here would pin values the theme is
 # meant to own. A unit test loads this very file
 # and asserts it produces the built-in defaults, so what you read
@@ -52,24 +52,37 @@ style = "ledger" # or "islands"
 # per-run override, and a flag always beats the file.
 edge = "top" # or "bottom"
 
-# The panel's inset from the screen edge, in logical pixels — how far the
-# floating bar (or each island pill) stops short of the left and right
-# screen edges. An integer or a decimal both work.
+# The space around the panel (the bar, or the row of islands), in logical
+# pixels, one setting per side. An integer or a decimal, 0 or more. It is
+# not the space inside an island. The sides are physical, so which of top
+# and bottom faces the screen edge depends on `edge`:
 #
-# Left commented out, unlike the knobs above: its default is not a number
-# at all but a design-system token (the panel asks the theme for the
-# margin its current style wants — 20 today). Writing a number here pins
-# it against a theme that may later say otherwise, so set it only if you
-# actually want to override the design system.
-# margin = 20
+#                     edge = "top"         edge = "bottom"
+#   padding-top       gap to the screen    gap to the windows
+#   padding-bottom    gap to the windows   gap to the screen
+#   padding-left, padding-right: gap to that side of the screen
+#
+# Tiled windows start right after the window-side gap. Popovers keep that
+# same gap from the panel and line up with `padding-right`.
+#
+# Left commented out, unlike the knobs above: the defaults are not numbers
+# of the panel's own but design-system tokens (today 18 for top and bottom,
+# 20 for left and right). Writing a number here pins it against a theme
+# that may later say otherwise, so set only the sides you actually want to
+# override. These replace the old `margin` setting, which is no longer read.
+# padding-top = 18
+# padding-right = 20
+# padding-bottom = 18
+# padding-left = 20
 
 # The bar's height, in logical pixels — and, with it, the compositor
 # exclusive zone reserved along the anchored edge so tiled windows don't
-# sit underneath the panel (the compositor adds the edge gap to that zone
-# itself, so ledger reserves 48 + 18 = 66 px). In islands mode this knob
+# sit underneath the panel. The space reserved is this height plus
+# `padding-top` and `padding-bottom` (84 px for the default ledger bar).
+# In islands mode this knob
 # sets each island pill's height instead.
 #
-# Commented out for the same reason as `margin`: the default is the
+# Commented out for the same reason as the paddings: the default is the
 # theme's own token (48 for the ledger bar, the shorter 40 for an island
 # pill), and leaving the key out is what lets the panel keep asking the
 # theme instead of holding a number that was right on the day it was

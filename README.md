@@ -34,7 +34,7 @@ symlink that the Arch package adds; for a cargo install, make it yourself with
 
 The panel reads its settings from the `[panel]` table of `~/.config/midgard/config.toml`
 (see [Configuring it](#configuring-it)). Everything about its layout — style, edge,
-margin, height, module lists, mark — comes from there. Colors and shapes come from the
+padding, height, module lists, mark — comes from there. Colors and shapes come from the
 [theme](#themes). Changes apply **live**: the panel follows the file (inotify) and
 re-applies it on save — no restart needed, also when the file or its folder did not
 exist at start-up. A save that doesn't parse keeps the running settings (with a warning
@@ -140,12 +140,13 @@ typo:
 |---|---|
 | No `config.toml`, or no `[panel]` table in it | Built-in defaults, silent |
 | File present, not valid TOML | One line on stderr with the file, the line number and the error. At start-up the panel uses the defaults; a running panel keeps its settings |
-| One knob's value is nonsense (bad `style`/`edge`/`mark` string, a `height` below 1) | A warning naming that knob; **only that field** defaults, the rest of the table still applies |
+| One knob's value is nonsense (bad `style`/`edge`/`mark` string, a `height` below 1, a negative padding) | A warning naming that knob; **only that field** defaults, the rest of the table still applies |
 | An unknown module name in a list | A warning naming it; **that entry** is dropped, the rest of the list loads |
 | A list present but explicitly empty (`left = []`) | That region is really empty — distinct from the key being absent, which uses the region's default list |
 
 Keys of `[panel]`: `style` (`"ledger"` / `"islands"`), `edge` (`"top"` / `"bottom"`),
-`margin`, `height`, the `left` / `center` / `right` module-list arrays, `mark`
+`padding-top`, `padding-right`, `padding-bottom`, `padding-left`, `height`, the `left` /
+`center` / `right` module-list arrays, `mark`
 (`"builtin:mannaz"` (default) / `"builtin:mannaz-plain"` / `"builtin:horns"` /
 `"builtin:notch"` / `"file:<path>"` / `"none"`), `launcher`,
 `claude-icon`, and a `[panel.window-title]` table (`max-chars`, `overflow`):
@@ -154,7 +155,10 @@ Keys of `[panel]`: `style` (`"ledger"` / `"islands"`), `edge` (`"top"` / `"botto
 [panel]
 style = "ledger"
 edge = "top"
-margin = 20
+padding-top = 18
+padding-right = 20
+padding-bottom = 18
+padding-left = 20
 height = 48
 
 left   = ["mark", "window-title"]
@@ -172,6 +176,26 @@ overflow = "truncate"
 
 See [`examples/config.toml`](examples/config.toml) for the full key set and every default
 value.
+
+### Space around the panel
+
+The four `padding-*` settings set the space around the bar, or around the row of islands,
+in logical pixels. They do not change the space inside an island. The sides are the
+physical ones, wherever the panel is:
+
+| Setting | Bar at the top | Bar at the bottom | Default |
+|---|---|---|---|
+| `padding-top` | gap to the screen edge | gap to the windows | from the theme, 18 today |
+| `padding-bottom` | gap to the windows | gap to the screen edge | from the theme, 18 today |
+| `padding-left`, `padding-right` | gap to that screen edge | the same | from the theme, 20 today |
+
+Each takes 0 or more. A setting you leave out follows the theme. The space reserved for
+the panel is its height plus `padding-top` and `padding-bottom`, so tiled windows start
+right after the window-side gap. Popovers keep that gap from the panel and line up with
+`padding-right`.
+
+`margin` is no longer read. To keep what it did, write its number as both `padding-left`
+and `padding-right`.
 
 ## Themes
 
@@ -379,8 +403,8 @@ bugs:
   [Notifications integration](#notifications-integration) above.
 - **Popover horizontal placement is a flat approximation.** Every popover (quick
   settings, every tray menu regardless of which tray icon triggered it) anchors at the
-  same fixed margin from the panel's edge, not under the icon that opened it — iced 0.14
-  cannot measure a laid-out widget's screen position, so there's no way to compute a
+  same inset (`padding-right`) from the screen edge, not under the icon that opened it —
+  iced 0.14 cannot measure a laid-out widget's screen position, so there's no way to compute a
   per-trigger anchor. Accepted for v0.2 per PLAN.md's own text.
 - **The tray menu's popover height is a fixed row budget (12 rows), not a per-menu
   measurement**, because a layer-shell surface must declare its size before the
