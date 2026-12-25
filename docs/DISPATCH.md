@@ -7,7 +7,7 @@ lives in the `github-orchestrator` skill; keep only this repo's facts here.
 
 -   Owner: JorDunn
 -   Project: 2
--   Repo: JorDunn/saola-panel
+-   Repo: JorDunn/hlidskjalf
 -   Promotion: epic
 -   Waiting: #5
 
