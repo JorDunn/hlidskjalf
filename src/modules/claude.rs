@@ -4,7 +4,7 @@
 //! Every other zbus module so far (`battery`, `network`, `media`) talks to a
 //! *service*: something sitting on the bus, advertising properties, that we
 //! ask questions of via a generated proxy. Claude Code has no such thing —
-//! there is no `io.saola.ClaudeCode1` process to connect to, no object to
+//! there is no `io.nodetwo.Midgard.ClaudeCode1` process to connect to, no object to
 //! proxy, no property to read. `contrib/claude-code/emit.sh` (run from a
 //! Claude Code hook, see that file) fires a one-shot `busctl --user emit`
 //! and exits; nothing stays resident on the bus, on either end.
@@ -33,8 +33,8 @@
 //!
 //! - Session bus (`Connection::session()`, like `media.rs` — a per-user
 //!   hook process, not a system service).
-//! - Object path `/io/saola/ClaudeCode` ([`CLAUDE_CODE_PATH`]).
-//! - Interface `io.saola.ClaudeCode1` ([`CLAUDE_CODE_INTERFACE`]).
+//! - Object path `/io/nodetwo/Midgard/ClaudeCode1` ([`CLAUDE_CODE_PATH`]).
+//! - Interface `io.nodetwo.Midgard.ClaudeCode1` ([`CLAUDE_CODE_INTERFACE`]).
 //! - Signal `StatusChanged(session_id: s, status: s, transcript_path: s)`
 //!   ([`STATUS_MEMBER`]), `status` one of `"working"`, `"subagent"`,
 //!   `"subagent-done"`, `"attention"`, `"done"`, `"idle"`, `"ended"` (see
@@ -173,7 +173,7 @@ pub enum Message {
 /// The object path `emit.sh` targets and this module listens on. Not a
 /// service path in the UPower/iwd sense (nothing is *hosted* there) — it's
 /// just the fixed address a broadcast signal claims to have come from.
-const CLAUDE_CODE_PATH: &str = "/io/saola/ClaudeCode";
+const CLAUDE_CODE_PATH: &str = "/io/nodetwo/Midgard/ClaudeCode1";
 
 /// The signal's interface. Versioned (`1`) per the D-Bus convention of
 /// baking a revision number into a custom interface name, so a future
@@ -187,7 +187,7 @@ const CLAUDE_CODE_PATH: &str = "/io/saola/ClaudeCode";
 /// short-lived connection. There is no stable sender to filter on, by
 /// design (PLAN.md: "no bus-name ownership on either side") — the
 /// interface + path + member triple is the whole identity of this signal.
-const CLAUDE_CODE_INTERFACE: &str = "io.saola.ClaudeCode1";
+const CLAUDE_CODE_INTERFACE: &str = "io.nodetwo.Midgard.ClaudeCode1";
 
 /// The per-session status signal: `StatusChanged(session_id: s, status: s,
 /// transcript_path: s)`.
@@ -900,6 +900,27 @@ mod tests {
     use super::*;
     use iced::advanced::subscription::into_recipes;
     use midgard::theme::{Mode, ResolveOptions, ThemeFile, INDEX_TOML};
+
+    /// These are broadcast signals: a name that differs by one character
+    /// fails silently, so both halves are pinned here.
+    #[test]
+    fn the_signals_are_heard_on_the_midgard_names() {
+        assert_eq!(CLAUDE_CODE_PATH, "/io/nodetwo/Midgard/ClaudeCode1");
+        assert_eq!(CLAUDE_CODE_INTERFACE, "io.nodetwo.Midgard.ClaudeCode1");
+    }
+
+    #[test]
+    fn every_contrib_script_emit_uses_the_names_the_panel_listens_on() {
+        let expected = format!("busctl --user emit {CLAUDE_CODE_PATH} {CLAUDE_CODE_INTERFACE} ");
+        for script in [
+            include_str!("../../contrib/claude-code/emit.sh"),
+            include_str!("../../contrib/claude-code/statusline.sh"),
+        ] {
+            let emits = script.matches("busctl --user emit ").count();
+            assert!(emits > 0, "the script emits nothing");
+            assert_eq!(script.matches(&expected).count(), emits);
+        }
+    }
 
     /// Transcript-less fold — the shape every pre-usage-popover test in
     /// this module was written against, kept as a shim so those tests read

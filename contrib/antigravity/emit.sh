@@ -63,7 +63,8 @@
 #
 # The bus schema this emits against (must match src/modules/antigravity.rs's
 # ANTIGRAVITY_PATH/ANTIGRAVITY_INTERFACE/STATUS_MEMBER constants):
-#   session bus, path /io/saola/Antigravity, interface io.saola.Antigravity1,
+#   session bus, path /io/nodetwo/Midgard/Antigravity1,
+#   interface io.nodetwo.Midgard.Antigravity1,
 #   signal StatusChanged(conversation_id: s, status: s, transcript_path: s).
 #
 # `transcript_path` is the hook payload's own `transcriptPath` field — agy
@@ -152,7 +153,7 @@ else
     # headless/non-graphical invocation, a stripped-down container) `busctl`
     # fails — swallowed here for the same "don't disrupt agy over a missing
     # status pill" reason as the missing-id case above.
-    busctl --user emit /io/saola/Antigravity io.saola.Antigravity1 StatusChanged sss \
+    busctl --user emit /io/nodetwo/Midgard/Antigravity1 io.nodetwo.Midgard.Antigravity1 StatusChanged sss \
         "$CONVERSATION_ID" "$STATUS" "$TRANSCRIPT" || true
 fi
 

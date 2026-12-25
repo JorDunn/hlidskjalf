@@ -25,11 +25,17 @@ below), and the script is now wired into `settings.json.example`'s chain.
 
 ## The bus schema
 
-Session bus, object path `/io/saola/Antigravity`, interface
-`io.saola.Antigravity1` (must match `src/modules/antigravity.rs`'s
+Session bus, object path `/io/nodetwo/Midgard/Antigravity1`, interface
+`io.nodetwo.Midgard.Antigravity1` (must match `src/modules/antigravity.rs`'s
 `ANTIGRAVITY_PATH`/`ANTIGRAVITY_INTERFACE` constants exactly — a separate
-interface from `io.saola.ClaudeCode1` so the two agents' sessions can never
+interface from `io.nodetwo.Midgard.ClaudeCode1` so the two agents' sessions can never
 collide in one fold):
+
+**Update the scripts and the panel at the same time.** These are broadcast
+signals: if the two use different bus names, the panel shows nothing and neither
+side reports an error. Hooks or a statusline that run the scripts straight from a
+checkout change as soon as the checkout is updated, before the new panel is
+installed.
 
 - `StatusChanged(conversation_id: s, status: s, transcript_path: s)` — one
   per conversation, emitted both by `emit.sh` from agy's hooks and by

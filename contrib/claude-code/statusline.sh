@@ -40,9 +40,15 @@
 #
 # The bus schema this emits against (must match src/modules/claude.rs's
 # CLAUDE_CODE_PATH/CLAUDE_CODE_INTERFACE/USAGE_MEMBER constants):
-#   session bus, path /io/saola/ClaudeCode, interface io.saola.ClaudeCode1,
+#   session bus, path /io/nodetwo/Midgard/ClaudeCode1,
+#   interface io.nodetwo.Midgard.ClaudeCode1,
 #   signal UsageChanged(five_hour_pct: d, five_hour_resets_at: t,
 #                       seven_day_pct: d, seven_day_resets_at: t).
+#
+# Update this script and the panel at the same time. These are broadcast
+# signals: if the two use different bus names, the panel shows nothing and
+# neither side reports an error. A setup that runs this script straight from
+# a checkout changes as soon as the checkout is updated.
 #
 # Deliberately NO session_id argument, unlike StatusChanged: rate limits
 # are account-wide, not per-session, so the panel keeps exactly one
@@ -92,5 +98,5 @@ fi
 # `--user` targets the session bus, matching claude.rs's `Connection::
 # session()`. Failure swallowed for the same "don't disrupt Claude Code
 # over a missing panel readout" reason as emit.sh's emit.
-busctl --user emit /io/saola/ClaudeCode io.saola.ClaudeCode1 UsageChanged dtdt \
+busctl --user emit /io/nodetwo/Midgard/ClaudeCode1 io.nodetwo.Midgard.ClaudeCode1 UsageChanged dtdt \
     "$PCT5" "$RESETS5" "$PCT7" "$RESETS7" || true

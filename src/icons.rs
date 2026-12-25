@@ -120,7 +120,7 @@ pub enum Icon {
     /// The notification indicator's resting glyph (Lucide `bell`), and its
     /// do-not-disturb counterpart (Lucide `bell-off`). The pair is a ladder
     /// of exactly two rungs: `Bell` while notifications are being delivered,
-    /// `BellOff` while `io.saola.Notifications1`'s `DndActive` is true — see
+    /// `BellOff` while `io.nodetwo.Midgard.Notifications1`'s `DndActive` is true — see
     /// `modules::notifications` for why DND is a *quiet* state (secondary
     /// role) rather than a colored one.
     Bell,
