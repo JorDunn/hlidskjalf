@@ -188,11 +188,20 @@ impl Icon {
 ///
 /// See the module doc comment for exactly how `color` ends up as the pixels
 /// on screen (it is not the SVG's own stroke color).
+///
+/// A `color` that is not opaque draws a see-through icon. iced's renderers
+/// ignore the alpha of an SVG's color, so it goes to `Svg::opacity`, as in
+/// libmidgard's `icon::icon`. The color itself is made opaque, so that a
+/// renderer that starts to follow its alpha cannot apply the fade twice.
 pub fn icon<'a>(kind: Icon, size: f32, color: Color) -> Svg<'a> {
+    let opaque = Color { a: 1.0, ..color };
     svg(kind.handle())
         .width(size)
         .height(size)
-        .style(move |_theme, _status| Style { color: Some(color) })
+        .opacity(color.a)
+        .style(move |_theme, _status| Style {
+            color: Some(opaque),
+        })
 }
 
 #[cfg(test)]

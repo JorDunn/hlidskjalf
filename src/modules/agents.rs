@@ -342,14 +342,19 @@ mod tests {
     // -- the three looks ---------------------------------------------------
 
     /// The pixels of one icon, drawn without a window on a ground of
-    /// `surface.base`.
+    /// `surface.base`, at the start of a breath.
     fn drawn(theme: &Theme, style: AiStyle, status: SessionStatus) -> Vec<u8> {
+        drawn_by(&Agents::default(), theme, style, status)
+    }
+
+    /// Like [`drawn`], with `agents` deciding how far into a breath it is.
+    fn drawn_by(agents: &Agents, theme: &Theme, style: AiStyle, status: SessionStatus) -> Vec<u8> {
         let ground = theme.ground(Chrome::Shell).surface.base.into_iced();
         let session = Session {
             icon: Icon::Antigravity,
             status,
         };
-        let element = container(Agents::default().view(theme, style, &[session]))
+        let element = container(agents.view(theme, style, &[session]))
             .center(iced::Fill)
             .style(move |_| iced::widget::container::Style::default().background(ground));
         crate::testing::pixels(iced::Size::new(40.0, 40.0), element)
@@ -385,6 +390,36 @@ mod tests {
             assert!(count(&badge, primary) > 0);
             assert!(count(&tile, color) > 2 * count(&tint, color));
             assert_eq!(count(&tile, primary), 0);
+        }
+    }
+
+    /// The fade has to reach the picture. The tests of `breath` cannot see it
+    /// get lost on the way there, and it can: iced ignores the alpha of an
+    /// icon's color.
+    #[test]
+    fn every_look_draws_the_breath_of_a_running_session() {
+        for theme in [Theme::index(Mode::Dark), Theme::classic(Mode::Dark)] {
+            let half = Duration::from_millis(u64::from(theme.motion.breathe.period) / 2);
+            for style in [AiStyle::Tint, AiStyle::Badge, AiStyle::Tile] {
+                for status in RUNNING {
+                    let full = agent::tint(&theme, Chrome::Shell, status, 1.0);
+                    let at = |elapsed| {
+                        count(
+                            &drawn_by(&breathing_for(elapsed), &theme, style, status),
+                            full,
+                        )
+                    };
+                    assert_eq!(at(Duration::ZERO), 0, "{style:?} {status:?}: not dim");
+                    assert!(at(half) > 0, "{style:?} {status:?}: not at full strength");
+                }
+                for status in SETTLED {
+                    assert_eq!(
+                        drawn_by(&breathing_for(Duration::ZERO), &theme, style, status),
+                        drawn_by(&breathing_for(half), &theme, style, status),
+                        "{style:?} {status:?}: a settled session moved"
+                    );
+                }
+            }
         }
     }
 }
