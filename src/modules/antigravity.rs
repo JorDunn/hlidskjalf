@@ -1,5 +1,9 @@
-//! The Antigravity session semaphore: one status dot per live `agy`
-//! conversation, fed by hooks (and a statusline) broadcasting D-Bus signals.
+//! The Antigravity sessions: what each live `agy` conversation is doing, fed
+//! by hooks (and a statusline) broadcasting D-Bus signals.
+//!
+//! This module listens and keeps the list. It has no view of its own: the
+//! conversations appear in the AI island after the Claude Code sessions, drawn
+//! by `modules::agents`, and as rows in the island's popover.
 //!
 //! `agy` is Google's Antigravity CLI (`~/.local/bin/agy`, config under
 //! `~/.gemini/`). This module is a **deliberate standalone copy** of
@@ -84,7 +88,7 @@
 //!   kept and the newest signal wins — the emitter is stateless and
 //!   re-broadcasts on every statusline refresh, and an idempotent "overwrite
 //!   with the latest" fold is what makes that harmless. Shown only in the
-//!   usage popover; the bar's dot row never renders it.
+//!   usage popover; the bar never renders it.
 //!
 //!   **The two slots are both weekly** (capture, 2026-08-14 — agy 1.1.13):
 //!   agy's statusline payload carries `quota` as a *server-keyed map*, and
@@ -136,8 +140,8 @@
 //! overwrite. Same conditional shape as `claude.rs`'s `"subagent-done"` arm,
 //! for a completely different reason.
 //!
-//! Teaching note (why a `Vec`, not a `HashMap`): the dots are *positional* —
-//! Jordan reads "the third dot went red" — so the row has to be stable across
+//! Teaching note (why a `Vec`, not a `HashMap`): the icons are *positional* —
+//! Jordan reads "the third one went red" — so the row has to be stable across
 //! status changes. A `HashMap` has no order at all (its iteration order is
 //! deliberately randomized per process), so a status change would be free to
 //! shuffle the whole row. [`Sessions`] is therefore a plain `Vec` in
@@ -145,38 +149,13 @@
 //! moves it, and only `"ended"` ever removes one. Linear scan by id is the
 //! lookup, which is the right call at this size.
 //!
-//! # Render: one dot per conversation, five colors, two of them breathing
-//!
-//! Each tracked conversation draws one `sizes.dash_height` circle through
-//! [`style::container::status_dot`] — the same geometry vocabulary as
-//! `columns.rs`'s dashes and `claude.rs`'s dots, so all three readouts look
-//! like relatives. The color comes from the theme's [`SessionStatus`] (amber
-//! = working, violet = subagents, red = attention, blue = done, green =
-//! idle).
-//!
-//! **This is the panel's documented exception to "three colors, never a
-//! fourth"** (Jordan's decision, 2026-07-31, scoped to Claude Code and
-//! widened to agent sessions generally on 2026-08-14 — the exception was
-//! reworded, not reopened). Five mutually exclusive states have to be told
-//! apart at a glance, at 16 px, with no text. The exception is scoped to
-//! these semaphore dots: the status hues never fill a control, a pill, a
-//! border, or any text elsewhere.
-//!
-//! The two "still running" states breathe — their fill alpha follows
-//! `midgard::motion::breath`, between `motion.breathe.floor` and 1.0 once per
-//! `motion.breathe.period` ms — and the three settled states are steady. That
-//! split is itself information: **movement on the bar always means work in
-//! progress.** See [`breathes`] for the predicate and
-//! [`Antigravity::subscription`] for the animation timer and why it is allowed
-//! to exist.
-//!
-//! # No session-end event: the stale dot is worse here, and still not swept
+//! # No session-end event: the stale session is worse here, and still not swept
 //!
 //! `claude.rs` documents a stale-session quirk — a session that dies without
 //! ever sending `"ended"` leaves its last known status in the list forever.
 //! For agy that is not an edge case but the **normal path**: there is no
 //! `SessionEnd`-equivalent hook in agy's five events, so nothing routinely
-//! emits `"ended"` at all. Antigravity dots therefore linger until the panel
+//! emits `"ended"` at all. Antigravity icons therefore linger until the panel
 //! restarts. (The `"ended"` arm still exists and works — a future agy hook,
 //! or a hand-rolled wrapper, can use it — nothing emits it today.)
 //!
@@ -186,27 +165,20 @@
 //! module's reconnect backoff only paces retries *while disconnected* and
 //! never ticks while healthy, and a sweep has no equivalent "only while
 //! unhealthy" excuse — it would have to wake on a schedule regardless of
-//! whether anything changed. (The breath timer below is not a
-//! counter-example: it is sanctioned, purely cosmetic, and gated on there
-//! being something to animate.) A lingering dot is cosmetic, and it
+//! whether anything changed. (The breath timer in `modules::agents` is not a
+//! counter-example: it is sanctioned, purely cosmetic, and runs only while
+//! there is something to animate.) A lingering icon is cosmetic, and it
 //! self-heals the moment that same conversation id reports any status again.
 //! Documented in the README's known-limitations section rather than swept.
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use iced::futures::channel::mpsc;
 use iced::futures::stream::StreamExt;
 use iced::futures::{SinkExt, Stream};
-use iced::time::Instant;
-use iced::widget::{container, row, Space};
-use iced::{Element, Subscription};
-use midgard::convert::ColorExt;
+use iced::Subscription;
 use midgard::style::container::SessionStatus;
-use midgard::{motion, style, Chrome, Theme};
 use zbus::{Connection, MatchRule, MessageStream};
-
-use crate::icons::{self, Icon};
 
 /// The Antigravity module's own message type (the per-module refactor's
 /// shape — see `modules::clock::Message` for the full teaching note).
@@ -223,13 +195,6 @@ pub enum Message {
     /// the whole picture on its own (one account-wide snapshot, no fold), so
     /// applying it is a plain overwrite: newest signal wins.
     UsageUpdated(Usage),
-    /// One frame of the breathing animation. Carries the tick's own
-    /// [`Instant`] rather than being a unit variant like
-    /// `clock::Message::Tick`: the phase is derived from *when* the tick
-    /// happened, and taking that from the runtime's own timer means the
-    /// module never reads a clock of its own (which would make
-    /// [`Antigravity::update`] untestable and non-deterministic).
-    Tick(Instant),
 }
 
 /// The object path `contrib/antigravity/emit.sh` targets and this module
@@ -276,24 +241,13 @@ const USAGE_MEMBER: &str = "UsageChanged";
 /// participates in the per-session fold at all.
 const TOKENS_MEMBER: &str = "TokensChanged";
 
-/// How often the breathing animation is redrawn while it is running.
-///
-/// A **frame budget, not a design token** — which is why it lives here as a
-/// named constant rather than in libmidgard (the theme owns the breath's
-/// *duration* and *depth*, `motion.breathe` and `motion.breathe.floor`;
-/// how finely the panel samples that curve is the panel's business). 100 ms
-/// is roughly a twenty-fourth of the 2400 ms cycle, which is far more than
-/// enough for a 16 px dot fading between two alphas: the eye reads the *rate*
-/// of a slow fade, not its step count.
-const BREATH_TICK: Duration = Duration::from_millis(100);
-
 /// One tracked conversation: the id the emitter reports it under, and its
 /// last known state.
 ///
-/// [`SessionStatus`] is libmidgard's own enum ([`style::container::
-/// status_dot`] takes it), deliberately reused rather than mirrored locally —
+/// [`SessionStatus`] is libmidgard's own enum (its agent looks and its status
+/// dot take it), deliberately reused rather than mirrored locally —
 /// exactly as `claude.rs` and `columns.rs` reuse the theme's enums. The theme
-/// is the authority on what states a semaphore dot can be in, and a parallel
+/// is the authority on what states a session can be in, and a parallel
 /// enum here would be one more thing to keep in sync. It is reused **as-is**:
 /// this module adds no variant and needs no theme bump.
 ///
@@ -468,7 +422,7 @@ impl Sessions {
         }
     }
 
-    /// Drops a conversation entirely — its dot disappears and everything to
+    /// Drops a conversation entirely — its icon disappears and everything to
     /// its right shifts left. Removing an id that isn't tracked is a no-op.
     fn remove(&mut self, id: &str) {
         self.entries.retain(|session| session.id != id);
@@ -483,10 +437,6 @@ impl Sessions {
             .iter()
             .find(|session| session.id == id)
             .map(|session| session.status)
-    }
-
-    fn is_empty(&self) -> bool {
-        self.entries.is_empty()
     }
 
     /// Seeds one entry directly, for tests **outside this module** —
@@ -505,30 +455,15 @@ impl Sessions {
             self.set_tokens(id, tokens);
         }
     }
-
-    /// Whether anything in the row wants the animation timer running — the
-    /// gate [`Antigravity::subscription`] consults. `false` for an empty
-    /// list, so a panel with no conversations runs no timer at all.
-    fn any_breathing(&self) -> bool {
-        self.entries.iter().any(|session| breathes(session.status))
-    }
 }
 
-/// Antigravity module state: the last session list the worker pushed, plus
-/// the two fields that drive the breathing animation.
+/// Antigravity module state: the last session list and the last quota
+/// snapshot the worker pushed.
 ///
 /// Unlike `Battery`/`Network`, there's no separate `present` flag: an empty
 /// session list already means "render nothing," whatever the reason (no
 /// signal ever received, or every conversation ended). Settled conversations
-/// still render — a blue "done" or green "idle" dot is information.
-///
-/// Note what is *absent* compared to `modules::claude::ClaudeCode`: there is
-/// no `icon` field, because there is no `antigravity-icon` config knob to
-/// store. `claude-icon` exists only because Claude Code ships two brand marks
-/// worth choosing between; Antigravity ships one, so [`Antigravity::view`]
-/// names [`Icon::Antigravity`] directly and `Antigravity::default()` is the
-/// whole of construction (no `new`, no `set_icon`, nothing for a config
-/// reload to swap).
+/// still render — a "done" or "idle" icon is information.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Antigravity {
     /// The row, in first-seen order.
@@ -540,26 +475,6 @@ pub struct Antigravity {
     /// yet renders nothing" contract the session list follows: an agy config
     /// with no statusline chained simply never populates this.
     usage: Option<Usage>,
-    /// When the current run of breathing started. `None` while nothing is
-    /// animating; set from the first [`Message::Tick`] after the timer
-    /// starts, and cleared again when the last breathing conversation settles
-    /// so the next run begins from a fresh, dim phase rather than resuming
-    /// mid-fade.
-    ///
-    /// Teaching note (why an epoch rather than an accumulator): the obvious
-    /// implementation — `phase += tick_interval` every frame, wrapped into
-    /// range — accumulates the error of every single tick, and a timer that
-    /// fires a millisecond late (which every OS timer does) drifts a little
-    /// further out of step forever. Storing the instant the run *started* and
-    /// subtracting means each frame's phase is computed from scratch against
-    /// real elapsed time, so a late or dropped tick costs that one frame and
-    /// nothing after it.
-    breath_epoch: Option<Instant>,
-    /// How long the current breathing run has been going, as of the last
-    /// tick. Turned into an opacity at render time by `motion::breath`,
-    /// which needs the theme, and that is only in hand inside
-    /// [`Antigravity::view`].
-    breath_elapsed: Duration,
 }
 
 impl Antigravity {
@@ -572,44 +487,19 @@ impl Antigravity {
         match message {
             Message::Updated(sessions) => {
                 self.sessions = sessions;
-                // Nothing left to animate: drop the epoch so the timer's next
-                // run starts from phase 0 (the dim end) instead of resuming
-                // wherever the previous run happened to stop. Harmless either
-                // way — the subscription has already gone quiet — but it
-                // keeps the state honest.
-                if !self.sessions.any_breathing() {
-                    self.breath_epoch = None;
-                    self.breath_elapsed = Duration::ZERO;
-                }
             }
             // Newest snapshot wins, unconditionally — the emitter is
             // stateless and rebroadcasts on every statusline refresh, so this
             // arm has to be an idempotent overwrite (see the module doc
-            // comment's schema section). It deliberately doesn't touch the
-            // breath state: usage is popover data, not bar animation.
+            // comment's schema section).
             Message::UsageUpdated(usage) => self.usage = Some(usage),
-            Message::Tick(now) => {
-                // `get_or_insert` is what makes the *first* tick of a run
-                // establish the epoch: no separate "start the animation"
-                // message is needed, because the first frame after the
-                // subscription starts is exactly the moment the run began.
-                let epoch = *self.breath_epoch.get_or_insert(now);
-                // `saturating_duration_since` rather than `now - epoch`:
-                // subtracting `Instant`s panics if the result would be
-                // negative, and while the runtime's timer should never hand
-                // us a tick older than the epoch, a panic on the UI thread is
-                // not the way to find out otherwise.
-                self.breath_elapsed = now.saturating_duration_since(epoch);
-            }
         }
     }
 
-    /// Whether this module would draw anything right now — the presence
-    /// question `main.rs` asks before spending a bar group (ledger) or an
-    /// island pill (islands) on it. Asks the same emptiness as `view`'s early
-    /// return, so the two cannot drift apart.
-    pub fn is_present(&self) -> bool {
-        !self.sessions.is_empty()
+    /// The status of every tracked session, in first-seen order: what
+    /// `modules::agents` draws. Empty means this agent has nothing on the bar.
+    pub fn statuses(&self) -> impl Iterator<Item = SessionStatus> + '_ {
+        self.sessions.entries.iter().map(|session| session.status)
     }
 
     /// The last rate-limit snapshot, for the usage popover — a copy, not a
@@ -645,144 +535,12 @@ impl Antigravity {
             .collect()
     }
 
-    /// The fill alpha of one dot: the library's breathing curve for a
-    /// running status, full for a settled one.
-    ///
-    /// `motion::breath` follows `motion.breathe`, which the theme resolver
-    /// has already swapped for the gentler curve under reduced motion, so
-    /// there is nothing to check here: the dots keep breathing either way.
-    /// Every dot reads the same elapsed time, so the row pulses together.
-    fn dot_opacity(&self, theme: &Theme, status: SessionStatus) -> f32 {
-        if breathes(status) {
-            motion::breath(theme, self.breath_elapsed)
-        } else {
-            1.0
-        }
-    }
-
-    /// Renders the module's glyph and the dot row — or nothing at all when no
-    /// conversation is tracked (`Space::new()` with no size is a zero-area
-    /// widget — the region simply closes up around it).
-    ///
-    /// The leading brand mark ([`Icon::Antigravity`], named directly: unlike
-    /// `modules::claude` there is no icon knob to switch on, because
-    /// Antigravity has exactly one mark) is a bare ivory bar icon, exactly
-    /// like `network`/`battery`'s glyphs: `icon_bar`-sized, `text.primary`,
-    /// steady — it never breathes and never takes a status color; the dots
-    /// alone carry state. It is what makes the row read as *agy's* dots now
-    /// that the module sits in its own group beside Claude Code's, and it is
-    /// the visible face of the usage-popover trigger `main.rs` wraps this
-    /// view in (the module itself stays click-ignorant, like every module).
-    ///
-    /// Built exactly like `columns.rs`'s dash strip, deliberately: a
-    /// `container` draws its background across its own bounds, so the dot *is*
-    /// the container and the zero-area `Space` is just the child it needs to
-    /// have. `sizes.dash_height` square plus `status_dot`'s `radius.indicator`
-    /// closes it into a circle, and the row is spaced with the same
-    /// `sizes.dash_gap` the minimap uses. Every value is a token; the only
-    /// number this module contributes is the breath opacity, which is an
-    /// animation phase rather than a color or a size.
-    ///
-    /// Not a `canvas`: hand-drawing the dots would mean reaching for raw
-    /// `Color` values, which is precisely the local restyling CLAUDE.md
-    /// forbids.
-    pub fn view(&self, theme: &Theme) -> Element<'_, Message> {
-        if self.sessions.is_empty() {
-            return Space::new().into();
-        }
-
-        let dots = self.sessions.entries.iter().map(|session| {
-            container(Space::new())
-                .width(theme.sizes.dash_height)
-                .height(theme.sizes.dash_height)
-                .style(style::container::status_dot(
-                    theme,
-                    Chrome::Shell,
-                    session.status,
-                    self.dot_opacity(theme, session.status),
-                ))
-                .into()
-        });
-
-        // The function form of `row` (not the `row!` macro) because the
-        // children are a runtime-length iterator, not a fixed list. The dots
-        // keep their own `dash_gap` rhythm; the glyph sits a `bar_icon_gap`
-        // ahead of them, the same icon-to-content gap the other bare status
-        // readouts use.
-        iced::widget::row![
-            icons::icon(
-                Icon::Antigravity,
-                theme.sizes.icon_bar,
-                theme.ground(Chrome::Shell).text.primary.into_iced(),
-            ),
-            row(dots)
-                .spacing(theme.sizes.dash_gap)
-                .align_y(iced::Center),
-        ]
-        .spacing(theme.sizes.bar_icon_gap)
-        .align_y(iced::Center)
-        .into()
-    }
-
-    /// The Antigravity signal feed, plus — only while something is actually
-    /// breathing — the animation timer.
-    ///
-    /// **Teaching note (the sanctioned exception to "nothing ticks faster
-    /// than the clock").** CLAUDE.md's architecture rule is that every module
-    /// maps to a signal and never to a poll. Jordan sanctioned this animation
-    /// on 2026-07-31 for the Claude Code dots; this module inherits the same
-    /// exception with the same boundary:
-    ///
-    /// - It is **not a poll.** A poll asks a source "has anything changed?"
-    ///   on a schedule. This timer asks nothing and reads nothing — the
-    ///   session *state* still arrives only by D-Bus signal. The timer only
-    ///   advances an opacity that is, by definition, a function of time. Same
-    ///   distinction that lets `columns.rs` and `volume.rs` sleep between
-    ///   reconnect attempts without breaking the rule.
-    /// - It is **gated.** The `iced::time::every` subscription exists only
-    ///   while at least one conversation is `Working` or `Subagents` (see
-    ///   [`Sessions::any_breathing`]); with a settled row — or no
-    ///   conversations at all, which is the overwhelmingly common case — this
-    ///   returns the bus worker alone and the panel is fully idle again. An
-    ///   always-on 10 Hz timer would be the poll the rule forbids, wearing an
-    ///   animation's clothes.
-    ///
-    /// Teaching note (subscription identity): iced recomputes
-    /// `Panel::subscription` after every message and diffs the result.
-    /// `Subscription::run(antigravity_stream)` keys on the *fn pointer*, so
-    /// the bus worker is spawned once and survives every recomputation —
-    /// including the ones where the branch below adds or drops the timer
-    /// beside it. Because it keys on the function, `modules::claude`'s worker
-    /// and this one are distinct subscriptions even though their bodies are
-    /// near-identical; both run, each on its own interface.
-    /// The breath timer is this module's own. `claude.rs` ticks at the same
-    /// interval, but each module maps the tick into its own message type, so
-    /// iced runs two subscriptions, and each module keeps its own start time:
-    /// the two rows of dots need not breathe in phase.
+    /// The signal feed. `Subscription::run` keys on the *function pointer*, so
+    /// the worker is started once and survives every recomputation of
+    /// `Panel::subscription`, and the two agents' workers are two different
+    /// subscriptions although their bodies are nearly the same.
     pub fn subscription(&self) -> Subscription<Message> {
-        let worker = Subscription::run(antigravity_stream);
-
-        if !self.sessions.any_breathing() {
-            return worker;
-        }
-
-        Subscription::batch([worker, iced::time::every(BREATH_TICK).map(Message::Tick)])
-    }
-}
-
-/// Whether a status animates. The two "still running" states breathe; the
-/// three settled ones are steady — movement on the bar always means work in
-/// progress (see the module doc comment).
-///
-/// A free function rather than a method because [`SessionStatus`] is
-/// libmidgard's type, not this crate's: Rust's orphan rule means only the
-/// defining crate may add inherent impls to it. Exhaustive `match` (no `_`
-/// arm) on purpose — a sixth status added to the theme becomes a compile
-/// error here, which is the only place that would otherwise silently guess.
-fn breathes(status: SessionStatus) -> bool {
-    match status {
-        SessionStatus::Working | SessionStatus::Subagents => true,
-        SessionStatus::Attention | SessionStatus::Done | SessionStatus::Idle => false,
+        Subscription::run(antigravity_stream)
     }
 }
 
@@ -1043,8 +801,7 @@ async fn watch_antigravity(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
     // `TokensChanged` on every refresh (~300 ms while generating), and both
     // fold — by design, see `fold`'s `"seen"` arm and `fold_tokens` — to a
     // byte-identical list whenever nothing actually moved. Without this, each
-    // of those would wake the UI thread for a no-op and re-enter
-    // `Antigravity::update`, whose `Updated` arm resets the breath epoch.
+    // of those would wake the UI thread for a no-op.
     let mut last_sent: Option<Sessions> = None;
     // The usage snapshot's own dedupe, load-bearing for the same reason:
     // `statusline.sh` re-emits `UsageChanged` on every refresh, and the numbers
@@ -1158,8 +915,6 @@ async fn watch_antigravity(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iced::advanced::subscription::into_recipes;
-    use midgard::theme::{Mode, ResolveOptions, ThemeFile, INDEX_TOML};
 
     /// These are broadcast signals: a name that differs by one character
     /// fails silently, so both halves are pinned here.
@@ -1247,14 +1002,14 @@ mod tests {
         assert_eq!(ids(&sessions), vec!["a"]);
 
         fold(&mut sessions, "a".to_string(), "ended");
-        assert!(sessions.is_empty());
+        assert!(sessions.entries.is_empty());
     }
 
     #[test]
     fn fold_ending_an_unknown_conversation_is_a_no_op() {
         let mut sessions = Sessions::default();
         fold(&mut sessions, "never-seen".to_string(), "ended");
-        assert!(sessions.is_empty());
+        assert!(sessions.entries.is_empty());
     }
 
     #[test]
@@ -1264,7 +1019,7 @@ mod tests {
         // doesn't know: the conversation is left untracked rather than getting
         // a guessed-at dot color.
         fold(&mut sessions, "a".to_string(), "compacting");
-        assert!(sessions.is_empty());
+        assert!(sessions.entries.is_empty());
 
         // Same, but for an already-tracked conversation: the last known-good
         // status survives rather than being clobbered.
@@ -1364,7 +1119,7 @@ mod tests {
     fn fold_subagent_done_for_an_unknown_conversation_creates_no_entry() {
         let mut sessions = Sessions::default();
         fold(&mut sessions, "never-seen".to_string(), "subagent-done");
-        assert!(sessions.is_empty());
+        assert!(sessions.entries.is_empty());
     }
 
     // -- the transcript path -----------------------------------------------
@@ -1509,7 +1264,7 @@ mod tests {
     #[test]
     fn usage_alone_does_not_put_the_module_on_the_bar() {
         // Rate limits are popover data: a snapshot with no tracked
-        // conversations must not conjure the dot row (or its trigger) into
+        // conversations must not conjure the island (or its trigger) into
         // existence. Especially relevant here, since agy's statusline emits
         // `UsageChanged` on every refresh whether or not `seen` seeding is
         // wired.
@@ -1524,7 +1279,7 @@ mod tests {
                 resets_at: 200,
             },
         }));
-        assert!(!antigravity.is_present());
+        assert!(antigravity.statuses().next().is_none());
     }
 
     // -- the per-session token counters ------------------------------------
@@ -1768,7 +1523,7 @@ mod tests {
             },
         );
         antigravity.update(Message::Updated(sessions));
-        assert!(antigravity.is_present());
+        assert!(antigravity.statuses().next().is_some());
     }
 
     // -- ordering ----------------------------------------------------------
@@ -1825,13 +1580,13 @@ mod tests {
     #[test]
     fn settled_conversations_still_render() {
         let mut antigravity = Antigravity::default();
-        assert!(!antigravity.is_present());
+        assert!(antigravity.statuses().next().is_none());
 
         let mut sessions = Sessions::default();
         fold(&mut sessions, "a".to_string(), "idle");
         fold(&mut sessions, "b".to_string(), "done");
         antigravity.update(Message::Updated(sessions));
-        assert!(antigravity.is_present());
+        assert!(antigravity.statuses().next().is_some());
     }
 
     #[test]
@@ -1840,201 +1595,10 @@ mod tests {
         let mut sessions = Sessions::default();
         fold(&mut sessions, "a".to_string(), "working");
         antigravity.update(Message::Updated(sessions.clone()));
-        assert!(antigravity.is_present());
+        assert!(antigravity.statuses().next().is_some());
 
         fold(&mut sessions, "a".to_string(), "ended");
         antigravity.update(Message::Updated(sessions));
-        assert!(!antigravity.is_present());
-    }
-
-    // -- the breath gate ---------------------------------------------------
-
-    #[test]
-    fn only_the_running_states_breathe() {
-        assert!(breathes(SessionStatus::Working));
-        assert!(breathes(SessionStatus::Subagents));
-        assert!(!breathes(SessionStatus::Attention));
-        assert!(!breathes(SessionStatus::Done));
-        assert!(!breathes(SessionStatus::Idle));
-    }
-
-    #[test]
-    fn the_timer_is_gated_on_a_running_conversation() {
-        let mut sessions = Sessions::default();
-        // Nothing tracked at all — the overwhelmingly common case, and the one
-        // where an ungated timer would be an outright poll.
-        assert!(!sessions.any_breathing());
-
-        // A row of settled dots is still steady: colored, but no animation —
-        // including the `seen`-seeded idle dots agy's statusline creates, which
-        // is the state a freshly-opened conversation sits in.
-        fold(&mut sessions, "a".to_string(), "attention");
-        fold(&mut sessions, "b".to_string(), "done");
-        fold(&mut sessions, "c".to_string(), "seen");
-        assert!(!sessions.any_breathing());
-
-        // One working conversation anywhere in the row opens the gate.
-        fold(&mut sessions, "d".to_string(), "working");
-        assert!(sessions.any_breathing());
-
-        // And it closes again the moment that conversation settles.
-        fold(&mut sessions, "d".to_string(), "done");
-        assert!(!sessions.any_breathing());
-    }
-
-    #[test]
-    fn the_timer_runs_only_while_a_running_dot_is_on_screen() {
-        // One recipe is the bus worker alone; the second is the tick.
-        let recipes = |module: &Antigravity| into_recipes(module.subscription()).len();
-        let mut antigravity = Antigravity::default();
-        let mut sessions = Sessions::default();
-        assert_eq!(recipes(&antigravity), 1);
-
-        for (status, expected) in [
-            ("attention", 1),
-            ("done", 1),
-            ("idle", 1),
-            ("working", 2),
-            ("subagent", 2),
-            ("done", 1),
-        ] {
-            fold(&mut sessions, "a".to_string(), status);
-            antigravity.update(Message::Updated(sessions.clone()));
-            assert_eq!(recipes(&antigravity), expected, "status {status:?}");
-        }
-    }
-
-    // -- the dot opacity ---------------------------------------------------
-
-    /// The built-in theme, resolved with reduced motion on or off.
-    fn resolved_theme(reduce_motion: bool) -> Theme {
-        let file = ThemeFile::from_toml_str(INDEX_TOML).expect("the built-in theme parses");
-        Theme::resolve(
-            &file,
-            ResolveOptions {
-                mode: Mode::Dark,
-                reduce_motion,
-            },
-        )
-        .expect("the built-in theme resolves")
-    }
-
-    /// A module whose breathing run is `elapsed` old.
-    fn breathing_for(elapsed: Duration) -> Antigravity {
-        let mut antigravity = Antigravity::default();
-        let start = Instant::now();
-        antigravity.update(Message::Tick(start));
-        antigravity.update(Message::Tick(start + elapsed));
-        antigravity
-    }
-
-    #[test]
-    fn running_dots_breathe_with_reduced_motion_on_and_off() {
-        for reduce_motion in [false, true] {
-            let theme = resolved_theme(reduce_motion);
-            let half = Duration::from_millis(u64::from(theme.motion.breathe.period) / 2);
-            for status in [SessionStatus::Working, SessionStatus::Subagents] {
-                let dim = breathing_for(Duration::ZERO).dot_opacity(&theme, status);
-                let bright = breathing_for(half).dot_opacity(&theme, status);
-                assert!((dim - theme.motion.breathe.floor).abs() < 1e-6);
-                assert!((bright - 1.0).abs() < 1e-6);
-                assert!(
-                    dim < bright,
-                    "reduced motion {reduce_motion}: not breathing"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn reduced_motion_breathes_on_the_gentler_curve() {
-        let normal = resolved_theme(false);
-        let reduced = resolved_theme(true);
-        let at = |theme: &Theme| {
-            breathing_for(Duration::ZERO).dot_opacity(theme, SessionStatus::Working)
-        };
-        assert!(at(&reduced) > at(&normal));
-        assert!(reduced.motion.breathe.period > normal.motion.breathe.period);
-    }
-
-    #[test]
-    fn settled_dots_are_steady() {
-        let antigravity = breathing_for(Duration::ZERO);
-        for reduce_motion in [false, true] {
-            let theme = resolved_theme(reduce_motion);
-            for status in [
-                SessionStatus::Attention,
-                SessionStatus::Done,
-                SessionStatus::Idle,
-            ] {
-                assert_eq!(antigravity.dot_opacity(&theme, status), 1.0);
-            }
-        }
-    }
-
-    // -- the animation clock -----------------------------------------------
-
-    #[test]
-    fn the_first_tick_establishes_the_epoch() {
-        let mut antigravity = Antigravity::default();
-        let start = Instant::now();
-
-        antigravity.update(Message::Tick(start));
-        // The run has just begun: zero elapsed, phase 0, dot at its dimmest.
-        assert_eq!(antigravity.breath_elapsed, Duration::ZERO);
-
-        antigravity.update(Message::Tick(start + Duration::from_millis(600)));
-        assert_eq!(antigravity.breath_elapsed, Duration::from_millis(600));
-
-        // Elapsed is measured from the epoch, not accumulated per tick — a
-        // tick that arrives late (or after several were dropped) reports real
-        // elapsed time rather than a running total of tick intervals.
-        antigravity.update(Message::Tick(start + Duration::from_millis(5000)));
-        assert_eq!(antigravity.breath_elapsed, Duration::from_millis(5000));
-    }
-
-    #[test]
-    fn settling_resets_the_breath_so_the_next_run_starts_dim() {
-        let mut antigravity = Antigravity::default();
-        let start = Instant::now();
-
-        let mut sessions = Sessions::default();
-        fold(&mut sessions, "a".to_string(), "working");
-        antigravity.update(Message::Updated(sessions.clone()));
-        antigravity.update(Message::Tick(start));
-        antigravity.update(Message::Tick(start + Duration::from_millis(900)));
-        assert_eq!(antigravity.breath_elapsed, Duration::from_millis(900));
-
-        // The turn finishes: nothing breathes, so the clock is put away.
-        fold(&mut sessions, "a".to_string(), "done");
-        antigravity.update(Message::Updated(sessions.clone()));
-        assert_eq!(antigravity.breath_epoch, None);
-        assert_eq!(antigravity.breath_elapsed, Duration::ZERO);
-
-        // A later run re-establishes its own epoch from its own first tick.
-        fold(&mut sessions, "a".to_string(), "working");
-        antigravity.update(Message::Updated(sessions));
-        let restart = start + Duration::from_secs(60);
-        antigravity.update(Message::Tick(restart));
-        assert_eq!(antigravity.breath_elapsed, Duration::ZERO);
-    }
-
-    #[test]
-    fn an_update_while_breathing_leaves_the_animation_alone() {
-        let mut antigravity = Antigravity::default();
-        let start = Instant::now();
-
-        let mut sessions = Sessions::default();
-        fold(&mut sessions, "a".to_string(), "working");
-        antigravity.update(Message::Updated(sessions.clone()));
-        antigravity.update(Message::Tick(start));
-        antigravity.update(Message::Tick(start + Duration::from_millis(900)));
-
-        // A second conversation joining must not restart the pulse mid-fade —
-        // the whole row breathes together, on one clock.
-        fold(&mut sessions, "b".to_string(), "working");
-        antigravity.update(Message::Updated(sessions));
-        assert_eq!(antigravity.breath_epoch, Some(start));
-        assert_eq!(antigravity.breath_elapsed, Duration::from_millis(900));
+        assert!(antigravity.statuses().next().is_none());
     }
 }

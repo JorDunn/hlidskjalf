@@ -1,17 +1,17 @@
-//! The Claude Code usage popover's content — [`crate::popover::PopoverKind::
-//! ClaudeUsage`]'s real body: one row per tracked session (the same row, in
-//! the same order, as the bar's status dots), each showing the session's
+//! The Claude Code section of the AI island's popover (`popovers::
+//! agent_usage` puts the sections together): one row per tracked session (in
+//! the same order as the icons on the bar), each showing the session's
 //! dot, a shortened id, its status, the model it last used, and the token
 //! totals summed from its transcript, with an aggregate line underneath —
 //! and, below a separator, the account's two rate-limit gauges (5-hour and
 //! 7-day windows) when a fresh snapshot is in hand (see "The rate-limit
 //! gauges" below).
 //!
-//! Same split as `crate::popovers::tray_menu`: the lifecycle manager
-//! (`crate::popover::PopoverManager`) stays ignorant of what a popover
-//! contains, and this module owns the content plus the state it needs —
-//! held on [`crate::Panel`] as [`ClaudeUsageState`], the "a module defines
-//! the type, `Panel` holds an instance" shape `TrayMenuState` established.
+//! The lifecycle manager (`crate::popover::PopoverManager`) stays ignorant of
+//! what a popover contains, and this module owns the section plus the state it
+//! needs — held on [`crate::Panel`] as [`ClaudeUsageState`], the "a module
+//! defines the type, `Panel` holds an instance" shape `TrayMenuState`
+//! established.
 //!
 //! # Where the numbers come from (and when)
 //!
@@ -26,7 +26,7 @@
 //! The transcript path arrives on the `StatusChanged` signal itself (the
 //! third argument `emit.sh` now sends — see `modules::claude`'s bus
 //! schema), and the files are read **once per popover open**, inside the
-//! one-shot `Task` `Panel::open_claude_usage` kicks off on the click. No
+//! one-shot `Task` `Panel::open_agent_usage` kicks off on the click. No
 //! file watcher, no refresh timer: CLAUDE.md's "every module maps to a
 //! signal, never a poll" rule stands — a click is an event, and the popover
 //! shows the moment it was opened. (Reopening it re-reads, which is the
@@ -41,14 +41,14 @@
 //! (emitted by `contrib/claude-code/statusline.sh` — see `modules::claude`'s
 //! schema section) and sit on the Claude Code module's state as one
 //! account-wide [`crate::modules::claude::Usage`] snapshot, which `main.rs`
-//! hands [`view`] by value. Two [`midgard::style::progress::bar`]
+//! hands [`section`] by value. Two [`midgard::style::progress::bar`]
 //! gauges render it — the theme's existing progress primitive, terracotta
 //! fill on the ink track, nothing invented here.
 //!
 //! **Staleness**: a snapshot only ever describes the moment the statusline
 //! last refreshed, and nothing re-emits after Claude Code exits — so a
 //! snapshot whose `resets_at` is already in the past is describing a
-//! window that no longer exists. [`view`] reads `Local::now()` once per
+//! window that no longer exists. [`section`] reads `Local::now()` once per
 //! render (the `modules::clock` pattern: the clock read at the edge, the
 //! decision in a pure function — [`is_stale`]) and *drops* the gauges for
 //! a stale snapshot rather than graying them out: the theme's progress bar
@@ -57,24 +57,15 @@
 //! missing number. No countdown, no tick — the popover shows the moment it
 //! was opened, and reopening is the refresh, exactly as for the transcript
 //! sums.
-//!
-//! # Flagged: the popover's height is a fixed row budget
-//!
-//! Same limitation as `tray_menu::height`, same reason: the surface's size
-//! must be declared at click time, before the transcript reads have even
-//! started — and before anything could count how many sessions will fit.
-//! [`BUDGETED_SESSIONS`] rows are budgeted; a busier session list than that
-//! has its later rows pushed below the visible area (genuinely lost, not
-//! clipped-with-scrollbar — see `tray_menu`'s doc comment for the shared
-//! analysis and the eventual fixes).
 
 use chrono::{DateTime, Local, Utc};
-use iced::widget::{column, container, progress_bar, row, rule, text, Space};
+use iced::widget::{column, container, progress_bar, row, text, Space};
 use iced::{Element, Fill};
 use midgard::convert::ColorExt;
 use midgard::style::container::SessionStatus;
 use midgard::{style, Chrome, Theme};
 
+use super::agent_usage::{separator, separator_height};
 use crate::modules::claude::{Usage, UsageTarget, UsageWindow};
 
 /// The usage popover's own messages — nested as `Message::ClaudeUsage(..)`
@@ -117,7 +108,7 @@ pub struct TranscriptUsage {
     pub model: Option<String>,
 }
 
-/// Everything the usage popover needs beyond the theme: whether the
+/// Everything this section needs beyond the theme: whether the
 /// per-session reads are still in flight, and their results once landed.
 /// Lives on `Panel` (see the module doc comment); reset to
 /// [`Self::opening`] on every trigger click, so a reopened popover never
@@ -130,7 +121,7 @@ pub struct ClaudeUsageState {
 
 impl ClaudeUsageState {
     /// A fresh "requested, not answered yet" state — set the instant the
-    /// trigger is clicked, before the read task has started, so [`view`]
+    /// trigger is clicked, before the read task has started, so [`section`]
     /// has a quiet loading line for the surface's very first frame.
     pub fn opening() -> Self {
         Self {
@@ -152,31 +143,26 @@ impl ClaudeUsageState {
     }
 }
 
-/// How many session rows the popover surface budgets space for — a fixed
-/// count, for the same declare-before-you-know reason as
-/// `tray_menu::BUDGETED_ROWS` (see the module doc comment). Six comfortably
-/// holds Jordan's "a handful of sessions, not thousands" working set.
-const BUDGETED_SESSIONS: f32 = 6.0;
-
-/// The popover surface's declared height: content padding, a header line,
-/// the budgeted session rows, the totals line, and the two rate-limit
-/// gauge rows (each separator rides in the same `island_gap` allowance
-/// `tray_menu`'s separators use).
-///
-/// The gauge rows are budgeted *unconditionally* — the surface's size is
-/// declared before anyone knows whether a fresh usage snapshot exists (the
-/// same declare-before-you-know constraint as the session rows), so a
-/// popover with no gauges to show simply has their two rows of blank ink
-/// at the bottom. The known-acceptable cost: "a mismatch only costs some
-/// blank ink, never a panic or clipped content" (`PopoverKind::height`).
-pub fn height(theme: &Theme) -> f32 {
-    theme.sizes.popover_padding * 2.0
-        + theme.sizes.list_row * (BUDGETED_SESSIONS + 4.0)
-        + theme.sizes.island_gap * 2.0
+/// The height of this section with `sessions` sessions: the header, a row for
+/// each session (or the one line that says there are none), the totals line
+/// when there is something to add up, and the two gauges when `usage` is fresh
+/// enough to show. The last two parts have a separator above them.
+pub(super) fn height(theme: &Theme, sessions: usize, usage: Option<Usage>) -> f32 {
+    let mut rows = 1 + sessions.max(1);
+    let mut separators = 0;
+    if sessions > 0 {
+        rows += 1;
+        separators += 1;
+    }
+    if usage.is_some_and(|usage| !is_stale(&usage, Local::now().timestamp())) {
+        rows += 2;
+        separators += 1;
+    }
+    theme.sizes.list_row * rows as f32 + separator_height(theme) * separators as f32
 }
 
 /// Read every target's transcript and sum its usage — the body of the
-/// one-shot `Task` `Panel::open_claude_usage` spawns on the trigger click.
+/// one-shot `Task` `Panel::open_agent_usage` spawns on the trigger click.
 ///
 /// Files are read via `spawn_blocking` (synchronous filesystem I/O does not
 /// belong on the async executor's worker threads — the same reasoning as
@@ -236,13 +222,12 @@ fn fold_transcript(text: &str) -> Option<TranscriptUsage> {
     saw_usage.then_some(totals)
 }
 
-/// The whole popover body: header, one row per session, and the aggregate
-/// line — or the quiet loading line while the reads are in flight — plus,
+/// The section: header, one row per session, and the aggregate line — or the quiet loading line while the reads are in flight — plus,
 /// when a fresh rate-limit snapshot is in hand, the two gauge rows under
 /// their own separator. The gauges don't wait on `state.loading`: the
 /// snapshot arrived by signal long before the click, so they render from
 /// the first frame even while the transcript reads are still in flight.
-pub fn view<'a>(
+pub(super) fn section<'a>(
     theme: &Theme,
     state: &'a ClaudeUsageState,
     usage: Option<Usage>,
@@ -252,23 +237,19 @@ pub fn view<'a>(
     // call; everything that *decides* takes the timestamp as an argument).
     let now = Local::now();
 
-    let sessions: Element<'a, crate::Message> = if state.loading {
-        quiet_line(theme, "Reading transcripts…")
+    let mut lines: Vec<Element<'a, crate::Message>> = vec![header(theme)];
+    if state.loading {
+        lines.push(quiet_line(theme, "Reading transcripts…"));
     } else if state.sessions().is_empty() {
-        // Only reachable if every session ended between the click and the
-        // read answering — the trigger doesn't render without sessions.
-        quiet_line(theme, "No sessions")
+        lines.push(quiet_line(theme, "No sessions"));
     } else {
-        let mut lines: Vec<Element<'a, crate::Message>> = vec![header(theme)];
         for session in state.sessions() {
             lines.push(session_row(theme, session));
         }
         lines.push(separator(theme));
         lines.push(totals_row(theme, state.sessions()));
-        column(lines).into()
-    };
+    }
 
-    let mut lines: Vec<Element<'a, crate::Message>> = vec![sessions];
     if let Some(usage) = usage {
         if !is_stale(&usage, now.timestamp()) {
             lines.push(separator(theme));
@@ -277,12 +258,7 @@ pub fn view<'a>(
         }
     }
 
-    container(column(lines))
-        .style(style::container::popover(theme, Chrome::Shell))
-        .padding(theme.sizes.popover_padding)
-        .width(Fill)
-        .height(Fill)
-        .into()
+    column(lines).into()
 }
 
 /// Whether a snapshot is too old to show: the moment *either* window's
@@ -293,7 +269,7 @@ pub fn view<'a>(
 /// session ended hours ago" case. `<=` rather than `<`: at the reset
 /// instant itself the old percentage is already obsolete.
 ///
-/// Pure function of its arguments (the clock read lives in [`view`]), so
+/// Pure function of its arguments (the clock read lives in [`section`]), so
 /// the render decision is unit-testable below.
 fn is_stale(usage: &Usage, now_epoch: i64) -> bool {
     let passed = |window: &UsageWindow| {
@@ -380,7 +356,7 @@ fn quiet_line<'a>(theme: &Theme, label: &'static str) -> Element<'a, crate::Mess
     .into()
 }
 
-/// The header line: the module's name in primary ivory, with the column
+/// The header line: the agent's name in primary ivory, with the column
 /// meaning spelled out quietly on the right so the per-row numbers don't
 /// need their own labels.
 fn header<'a>(theme: &Theme) -> Element<'a, crate::Message> {
@@ -401,12 +377,12 @@ fn header<'a>(theme: &Theme) -> Element<'a, crate::Message> {
     .into()
 }
 
-/// One session's line: its dot (the same `status_dot` the bar draws, at
-/// full opacity — the popover doesn't breathe), the shortened id in primary
+/// One session's line: its dot (the theme's `status_dot`, at full opacity —
+/// the popover doesn't breathe), the shortened id in primary
 /// ivory, status and model quietly beside it, and the token pair
 /// right-aligned. A session with no readable usage gets a quiet "no usage
 /// data" in the numbers column instead — the row itself always renders, so
-/// the popover's list always matches the bar's dots one for one.
+/// the popover's list always matches the bar's icons one for one.
 fn session_row<'a>(theme: &Theme, session: &'a SessionUsage) -> Element<'a, crate::Message> {
     let text_size = theme.typography.roles.bar.size;
 
@@ -505,16 +481,6 @@ fn totals_row<'a>(theme: &Theme, sessions: &[SessionUsage]) -> Element<'a, crate
     .into()
 }
 
-/// A divider — identical to `tray_menu::separator` (the same flagged
-/// `island_gap` reservation; promoting a dedicated token is that module's
-/// already-recorded `libmidgard` candidate, not a new one here).
-fn separator<'a>(theme: &Theme) -> Element<'a, crate::Message> {
-    container(rule::horizontal(1.0).style(style::rule::rest(theme, Chrome::Shell)))
-        .padding(iced::padding::vertical(theme.sizes.island_gap / 2.0))
-        .width(Fill)
-        .into()
-}
-
 /// Session ids are UUIDs; the first block (eight characters) is plenty to
 /// tell a handful of concurrent sessions apart, and matches how the id
 /// reads in Claude Code's own transcript filenames.
@@ -524,7 +490,7 @@ fn short_id(id: &str) -> &str {
 
 /// The human word for each dot — the theme's own enum, spelled out.
 /// Exhaustive on purpose: a sixth status added to libmidgard becomes a
-/// compile error here, same as `modules::claude::breathes`.
+/// compile error here, same as `modules::agents::breathes`.
 fn status_label(status: SessionStatus) -> &'static str {
     match status {
         SessionStatus::Working => "working",
@@ -574,20 +540,14 @@ mod tests {
     }
 
     #[test]
-    fn height_is_positive_and_derived_from_tokens() {
-        let theme = Theme::default();
-        assert!(height(&theme) > 0.0);
-    }
-
-    #[test]
-    fn view_renders_without_panicking_while_loading() {
+    fn the_section_renders_without_panicking_while_loading() {
         let theme = Theme::default();
         let state = ClaudeUsageState::opening();
-        let _: Element<'_, crate::Message> = view(&theme, &state, None);
+        let _: Element<'_, crate::Message> = section(&theme, &state, None);
     }
 
     #[test]
-    fn view_renders_without_panicking_with_rows() {
+    fn the_section_renders_without_panicking_with_rows() {
         let theme = Theme::default();
         let mut state = ClaudeUsageState::opening();
         state.set_loaded(vec![
@@ -611,7 +571,7 @@ mod tests {
         // far-future but unrepresentable as local times, so this also
         // walks the caption's no-time fallback; the fresh-path caption is
         // covered by the rendering test below with sane epochs).
-        let _: Element<'_, crate::Message> = view(
+        let _: Element<'_, crate::Message> = section(
             &theme,
             &state,
             Some(Usage {

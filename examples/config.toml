@@ -17,8 +17,8 @@
 # Every knob below is optional. If a knob (or the whole table) is missing,
 # the panel falls back to exactly the values shown here — this example
 # *is* the built-in default, written out for reference, not a
-# recommendation to override everything. Two knobs (`margin` and `height`)
-# are shown *commented out*: their defaults are design-system tokens rather
+# recommendation to override everything. Five knobs (the four `padding-*`
+# and `height`) are shown *commented out*: their defaults are design-system tokens rather
 # than fixed numbers, so writing them here would pin values the theme is
 # meant to own. A unit test loads this very file
 # and asserts it produces the built-in defaults, so what you read
@@ -52,24 +52,37 @@ style = "ledger" # or "islands"
 # per-run override, and a flag always beats the file.
 edge = "top" # or "bottom"
 
-# The panel's inset from the screen edge, in logical pixels — how far the
-# floating bar (or each island pill) stops short of the left and right
-# screen edges. An integer or a decimal both work.
+# The space around the panel (the bar, or the row of islands), in logical
+# pixels, one setting per side. An integer or a decimal, 0 or more. It is
+# not the space inside an island. The sides are physical, so which of top
+# and bottom faces the screen edge depends on `edge`:
 #
-# Left commented out, unlike the knobs above: its default is not a number
-# at all but a design-system token (the panel asks the theme for the
-# margin its current style wants — 20 today). Writing a number here pins
-# it against a theme that may later say otherwise, so set it only if you
-# actually want to override the design system.
-# margin = 20
+#                     edge = "top"         edge = "bottom"
+#   padding-top       gap to the screen    gap to the windows
+#   padding-bottom    gap to the windows   gap to the screen
+#   padding-left, padding-right: gap to that side of the screen
+#
+# Tiled windows start right after the window-side gap. Popovers keep that
+# same gap from the panel and line up with `padding-right`.
+#
+# Left commented out, unlike the knobs above: the defaults are not numbers
+# of the panel's own but design-system tokens (today 18 for top and bottom,
+# 20 for left and right). Writing a number here pins it against a theme
+# that may later say otherwise, so set only the sides you actually want to
+# override. These replace the old `margin` setting, which is no longer read.
+# padding-top = 18
+# padding-right = 20
+# padding-bottom = 18
+# padding-left = 20
 
 # The bar's height, in logical pixels — and, with it, the compositor
 # exclusive zone reserved along the anchored edge so tiled windows don't
-# sit underneath the panel (the compositor adds the edge gap to that zone
-# itself, so ledger reserves 48 + 18 = 66 px). In islands mode this knob
+# sit underneath the panel. The space reserved is this height plus
+# `padding-top` and `padding-bottom` (84 px for the default ledger bar).
+# In islands mode this knob
 # sets each island pill's height instead.
 #
-# Commented out for the same reason as `margin`: the default is the
+# Commented out for the same reason as the paddings: the default is the
 # theme's own token (48 for the ledger bar, the shorter 40 for an island
 # pill), and leaving the key out is what lets the panel keep asking the
 # theme instead of holding a number that was right on the day it was
@@ -94,15 +107,17 @@ edge = "top" # or "bottom"
 # It heads the right region below, ahead of volume — reorder it like
 # any other name if you'd rather it sit elsewhere in the cluster.
 #
-# Four right-region names are special-cased by the layout: `claude` (the
-# Claude Code session dots), `antigravity` (the Antigravity session dots),
-# `tray`, and `notifications` (the bell and its count) each render as their
-# own standalone group — their own island pill in islands style — beside
-# the status cluster rather than inside it, in that fixed order: status
-# cluster, then claude, then antigravity, then tray, then notifications.
-# Clicking the claude group opens its usage popover; clicking the bell
-# reaches the saola-notifications daemon; clicking anywhere else in the
-# status cluster (mpris's glyph included) opens quick settings.
+# Four names are special-cased by the layout. `claude` and `antigravity`
+# choose which agents the AI island shows: one island (one group in ledger
+# style) with an icon for each open session, the Claude Code sessions
+# first, then the Antigravity ones. Leave a name out and that agent is not
+# shown. The island takes the place of the first of the two names. Clicking
+# it opens a popover with the sessions and limits of the agents you list.
+# `tray` and `notifications` (the bell and its count) are groups of their
+# own too. In the right region the order is fixed: the AI island, the tray,
+# the status cluster, then the bell. Clicking the bell reaches the
+# saola-notifications daemon; clicking anywhere in the status cluster
+# (mpris's glyph included) opens quick settings.
 left   = ["mark", "window-title"]
 center = ["clock", "niri-columns"]
 right  = ["mpris", "volume", "network", "bluetooth", "battery", "claude", "antigravity", "tray", "notifications"]
@@ -128,12 +143,27 @@ mark = "builtin:mannaz"
 #   "none"                 - no click behavior at all
 launcher = "fuzzel"
 
-# Which glyph heads the Claude Code module's row of session dots (and
-# the usage-popover trigger it doubles as). Both are built-in brand
-# marks, drawn in the same theme color as every other bar icon:
+# Which glyph stands for a Claude Code session in the AI island. Both are
+# built-in brand marks; `ai-style` below decides their color:
 #   "anthropic"   - the Anthropic "A" mark (the default, shown here)
 #   "claude-code" - Claude Code's own terminal-window mark
 claude-icon = "anthropic"
+
+# How the AI island shows what each session is doing. The status colors are
+# the theme's, and sessions that are working fade in and out in every look:
+#   "tint"  - the icon in the status color (the default, shown here)
+#   "badge" - a plain icon with a small status dot on its corner
+#   "tile"  - the icon on a square filled with the status color
+ai-style = "tint"
+
+# The shape of the braid that "niri-columns" draws, with one part for each
+# column of the focused workspace. The focused column's part is longer and
+# brighter. Past 12 columns, up to two dark parts at each end show that
+# there are more:
+#   "knotwork" - two strands with straight edges (the default, shown here)
+#   "twist"    - the same, with rounded strands
+#   "beard"    - a plait of three strands
+strip-style = "knotwork"
 
 # The focused window's title — the quiet text the "window-title" module
 # draws beside the mark (in islands mode it takes an island of its own
@@ -153,7 +183,7 @@ claude-icon = "anthropic"
 #                              repeat. Translation only — nothing fades
 #                              or scales, and the title never wraps.
 #                              The panel's only animation besides the
-#                              session-dot breath, and it runs *only*
+#                              AI island's breath, and it runs *only*
 #                              while an overflowing title is actually on
 #                              screen: a title that fits, or a window
 #                              losing focus, renders exactly like

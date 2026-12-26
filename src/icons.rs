@@ -44,9 +44,9 @@ use iced::widget::svg::{Handle, Style};
 use iced::widget::{svg, Svg};
 use iced::Color;
 
-/// One embedded icon asset. Each variant is one 24×24 Lucide SVG (or, for
-/// the two `Mark*` variants, the Saola mark from style guide §9) living
-/// under `assets/icons/`.
+/// One embedded icon asset. Each variant is one 24×24 SVG living under
+/// `assets/icons/`: a Lucide icon or a brand mark. The Midgard marks are not
+/// here; `modules::mark` takes those from libmidgard.
 ///
 /// Adding an icon: drop the `.svg` file in `assets/icons/` with
 /// `stroke-width="2.75"` baked in, add a variant here, add its `bytes()`
@@ -89,31 +89,29 @@ pub enum Icon {
     Bluetooth,
     BluetoothConnected,
     BluetoothOff,
-    /// The Claude Code module's default bar glyph: the Anthropic "A" mark.
+    /// The default icon of a Claude Code session: the Anthropic "A" mark.
     /// One of the two deliberate brand assets in an otherwise all-Lucide
     /// set (Jordan's call, 2026-08-01 — it replaced the Lucide `sparkle`
-    /// stand-in): the module reports on a specific product, so its glyph is
+    /// stand-in): the sessions are of a specific product, so their glyph is
     /// that product's mark. Solid-filled like `Play` (a wordmark letterform
     /// has no stroke to bake a width into), and tinted at view time like
-    /// every other icon — the asset carries no brand color. Sits at the
-    /// head of the session-dot row and doubles as the usage-popover
-    /// trigger's icon.
+    /// every other icon — the asset carries no brand color. Drawn once per
+    /// session in the AI island (`modules::agents`).
     Anthropic,
-    /// The Claude Code module's alternative bar glyph: Claude Code's own
+    /// The alternative icon of a Claude Code session: Claude Code's own
     /// terminal-window mark, chosen by `claude-icon = "claude-code"` in
     /// `config.toml` (see `crate::config::ClaudeIcon`). The second brand
     /// asset, same treatment as [`Anthropic`][Icon::Anthropic] above:
     /// solid-filled, no baked-in brand color, theme-tinted at view time.
     ClaudeCode,
-    /// The Antigravity module's bar glyph: the Antigravity CLI's own brand
+    /// The icon of an Antigravity session: the Antigravity CLI's own brand
     /// mark (the arch-and-plume rune Jordan supplied, 2026-08-14). The third
     /// deliberate brand asset in an otherwise all-Lucide set, and for the
-    /// same reason as [`Anthropic`][Icon::Anthropic]: the module reports on
-    /// one specific product, so it wears that product's mark. Unlike the
+    /// same reason as [`Anthropic`][Icon::Anthropic]: the sessions are of
+    /// one specific product, so they wear that product's mark. Unlike the
     /// Claude Code pair there is no config knob choosing between glyphs —
     /// Antigravity ships one mark, so `crate::config` has no
-    /// `antigravity-icon` counterpart to `claude-icon` and
-    /// `modules::antigravity` names this variant directly. Solid-filled
+    /// `antigravity-icon` counterpart to `claude-icon`. Solid-filled
     /// (`fill-rule="evenodd"`, no stroke), no baked-in brand color,
     /// theme-tinted at view time like every other icon.
     Antigravity,
@@ -125,16 +123,6 @@ pub enum Icon {
     /// role) rather than a colored one.
     Bell,
     BellOff,
-    /// The "horns" mark: two splaying strokes. Chosen by
-    /// `mark = "builtin:horns"`.
-    MarkHorns,
-    /// The alternative mark: a broken ring with a dot at the break, style
-    /// guide §9. Chosen by `mark = "builtin:notch"` in `config.toml`: the config
-    /// stage delivered on Stage 8's promise, so `crate::config` parses that
-    /// string into `MarkSource::BuiltinNotch` and `mark.rs` renders this
-    /// variant for it. The default mark is not here: it is libmidgard's
-    /// `MarkMannaz`.
-    MarkNotch,
 }
 
 impl Icon {
@@ -172,8 +160,6 @@ impl Icon {
             Icon::Antigravity => include_bytes!("../assets/icons/antigravity.svg"),
             Icon::Bell => include_bytes!("../assets/icons/bell.svg"),
             Icon::BellOff => include_bytes!("../assets/icons/bell-off.svg"),
-            Icon::MarkHorns => include_bytes!("../assets/icons/mark-horns.svg"),
-            Icon::MarkNotch => include_bytes!("../assets/icons/mark-notch.svg"),
         }
     }
 
@@ -202,11 +188,20 @@ impl Icon {
 ///
 /// See the module doc comment for exactly how `color` ends up as the pixels
 /// on screen (it is not the SVG's own stroke color).
+///
+/// A `color` that is not opaque draws a see-through icon. iced's renderers
+/// ignore the alpha of an SVG's color, so it goes to `Svg::opacity`, as in
+/// libmidgard's `icon::icon`. The color itself is made opaque, so that a
+/// renderer that starts to follow its alpha cannot apply the fade twice.
 pub fn icon<'a>(kind: Icon, size: f32, color: Color) -> Svg<'a> {
+    let opaque = Color { a: 1.0, ..color };
     svg(kind.handle())
         .width(size)
         .height(size)
-        .style(move |_theme, _status| Style { color: Some(color) })
+        .opacity(color.a)
+        .style(move |_theme, _status| Style {
+            color: Some(opaque),
+        })
 }
 
 #[cfg(test)]
@@ -215,7 +210,7 @@ mod tests {
 
     /// Every embedded icon, so the tests below can walk the whole asset set
     /// without a second hand-maintained list of bytes.
-    const ALL: [Icon; 31] = [
+    const ALL: [Icon; 29] = [
         Icon::Volume2,
         Icon::Volume1,
         Icon::Volume,
@@ -245,8 +240,6 @@ mod tests {
         Icon::Antigravity,
         Icon::Bell,
         Icon::BellOff,
-        Icon::MarkHorns,
-        Icon::MarkNotch,
     ];
 
     /// Every embedded asset that still uses a stroke at all — i.e. `ALL`
@@ -269,7 +262,7 @@ mod tests {
     /// would mean redrawing somebody else's logo. The exemption is for
     /// *brand marks and solid glyphs only*; a Lucide icon that turns up here
     /// is a mistake, not a fourth exemption.
-    const STROKE_ONLY: [Icon; 27] = [
+    const STROKE_ONLY: [Icon; 25] = [
         Icon::Volume2,
         Icon::Volume1,
         Icon::Volume,
@@ -295,8 +288,6 @@ mod tests {
         Icon::BluetoothOff,
         Icon::Bell,
         Icon::BellOff,
-        Icon::MarkHorns,
-        Icon::MarkNotch,
     ];
 
     /// The solid-filled assets — the ones exempted from the stroke-width

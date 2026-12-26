@@ -74,6 +74,13 @@
 //! internals — `main.rs`'s `match` is exhaustive over [`ModuleName`], so
 //! the compiler catches a forgotten arm the moment a variant is added here.
 //!
+//! # `margin` is gone
+//!
+//! `margin` set only the left and right sides. `padding-top`,
+//! `padding-right`, `padding-bottom` and `padding-left` replace it (see
+//! [`PanelConfig::padding`]). Like `colors` below, a leftover key is ignored,
+//! with a warning that names the replacement.
+//!
 //! # `colors` is gone
 //!
 //! The panel's colors come from the live Midgard theme, which this file has
@@ -154,24 +161,23 @@ pub enum ModuleName {
     Bluetooth,
     Battery,
     Claude,
-    /// The Antigravity (`agy`) session-dot row — Claude Code's sibling, its
-    /// own standalone group immediately right of `claude` (Phase 3,
-    /// 2026-08-14). Deliberately its own module rather than a shared "agents"
-    /// one: two agents, two interfaces, two dot rows.
+    /// The Antigravity (`agy`) sessions. This name and [`Claude`](Self::Claude)
+    /// say which agents the one AI island shows; they are not two places on
+    /// the bar (see [`PanelConfig::regions`]). The two listeners stay separate
+    /// modules: two agents, two D-Bus interfaces.
     ///
     /// **No `antigravity-icon` counterpart to [`ClaudeIcon`]**, and that
     /// asymmetry is intentional rather than an oversight: `claude-icon` exists
     /// only because Claude Code ships *two* brand marks worth choosing between
     /// (the Anthropic "A" and Claude Code's terminal window). Antigravity
-    /// ships one, so there is nothing for a knob to choose and
-    /// `modules::antigravity` names `icons::Icon::Antigravity` directly.
+    /// ships one, so there is nothing for a knob to choose.
     Antigravity,
     Tray,
     /// The notification indicator (Phase 4, 2026-09-05) — the bell, its count,
     /// and the two clicks that reach `saola-notifications`. **Rendered last in
     /// the right region regardless of where it appears in the array**, like
     /// `claude`/`antigravity`/`tray`: `main.rs`'s `Panel::right_region_split`
-    /// pulls all four out of the status cluster and lays them down in a fixed
+    /// pulls them out of the status cluster and lays them down in a fixed
     /// order, which puts the bell at the trailing end — directly above where
     /// the daemon anchors its centre.
     ///
@@ -182,6 +188,12 @@ pub enum ModuleName {
 }
 
 impl ModuleName {
+    /// Whether this name stands for an AI agent, and so for a share of the AI
+    /// island instead of a place of its own.
+    pub fn is_agent(self) -> bool {
+        matches!(self, Self::Claude | Self::Antigravity)
+    }
+
     /// The wire name → variant mapping. `None` means "not a module this
     /// phase knows about" — the caller's job is to warn and skip, not to
     /// treat that as a fatal parse error (see the module doc comment's
@@ -209,12 +221,9 @@ impl ModuleName {
 /// Where the bar's mark glyph (style guide §9, "The mark") comes from, chosen by the
 /// top-level `mark = "…"` key. Consumed by `modules::mark::Mark`, which
 /// stores one of these and switches on it in `view` — see that module for
-/// how each variant actually reaches the screen (the two Mannaz
-/// variants draw libmidgard's marks, `Horns` and `Notch` route through
-/// `crate::icons`' embedded-asset machinery from Stage 8; [`File`] loads an SVG from disk at boot via
-/// `iced::widget::svg::Handle::from_path`, **not** `icons::icon` — the
-/// embedded-asset helper only knows about `include_bytes!`-compiled-in
-/// icons, and a user-supplied path is the opposite of that by definition).
+/// how each variant actually reaches the screen (the built-in
+/// variants draw libmidgard's marks; [`File`] loads an SVG from disk through
+/// `iced::widget::svg::Handle::from_path`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum MarkSource {
     /// `mark = "builtin:mannaz"` — the woven Mannaz rune, the default. Also
@@ -255,16 +264,14 @@ impl MarkSource {
     }
 }
 
-/// Which glyph heads the Claude Code module's session-dot row, chosen by
+/// Which glyph stands for a Claude Code session in the AI island, chosen by
 /// the top-level `claude-icon = "…"` key. A closed two-value set (like
 /// `style`/`edge`, unlike `mark`'s open `file:` form): both glyphs are
 /// embedded brand assets (`crate::icons::Icon::{Anthropic, ClaudeCode}`),
 /// and a user SVG here would be a third brand where the design language
 /// wants a known mark — anyone who feels strongly can still ask for the
-/// knob to grow a `file:` form later. Consumed by
-/// `modules::claude::ClaudeCode`, which stores one of these at boot and
-/// switches on it in `view` — the same "config picks, module renders" split
-/// as [`MarkSource`].
+/// knob to grow a `file:` form later. `main.rs`'s `Panel::agent_sessions` reads
+/// it on every render, so a change needs no hand-over to a module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ClaudeIcon {
     /// `claude-icon = "anthropic"` — the Anthropic "A" mark. Also the
@@ -281,6 +288,58 @@ impl ClaudeIcon {
         match value {
             "anthropic" => Some(Self::Anthropic),
             "claude-code" => Some(Self::ClaudeCode),
+            _ => None,
+        }
+    }
+}
+
+/// How the AI island shows a session's status, chosen by the top-level
+/// `ai-style = "…"` key. A closed set, like `claude-icon`. The three looks are
+/// libmidgard's (style guide §3, "Agent icons"); `modules::agents` draws them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AiStyle {
+    /// `ai-style = "tint"` — the agent's icon in the status color. The default.
+    #[default]
+    Tint,
+    /// `ai-style = "badge"` — a plain icon with a small status dot on its
+    /// corner.
+    Badge,
+    /// `ai-style = "tile"` — the icon on a square filled with the status color.
+    Tile,
+}
+
+impl AiStyle {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "tint" => Some(Self::Tint),
+            "badge" => Some(Self::Badge),
+            "tile" => Some(Self::Tile),
+            _ => None,
+        }
+    }
+}
+
+/// The shape of the braid that shows the niri columns, chosen by the top-level
+/// `strip-style = "…"` key. A closed set, like `ai-style`. The shapes are the
+/// style guide's (§9, "The braid"); `crate::braid` draws them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StripStyle {
+    /// `strip-style = "knotwork"`: two strands with straight edges, one loop
+    /// per column. The default.
+    #[default]
+    Knotwork,
+    /// `strip-style = "twist"`: the same with rounded strands.
+    Twist,
+    /// `strip-style = "beard"`: a plait of three strands.
+    Beard,
+}
+
+impl StripStyle {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "knotwork" => Some(Self::Knotwork),
+            "twist" => Some(Self::Twist),
+            "beard" => Some(Self::Beard),
             _ => None,
         }
     }
@@ -326,7 +385,7 @@ impl TitleOverflow {
 pub const DEFAULT_TITLE_MAX_CHARS: usize = 50;
 
 /// The `[panel.window-title]` table — the focused-window title's two knobs,
-/// resolved to concrete values (unlike `margin`/`height`, neither of these
+/// resolved to concrete values (unlike `height` and the paddings, neither of these
 /// has a theme token to defer to, so there is no `Option` to resolve later).
 ///
 /// `max_chars` is a count of **characters**, not pixels: approximate under a
@@ -428,22 +487,27 @@ fn expand_tilde_with_home(path: &str, home: Option<std::ffi::OsString>) -> PathB
 /// ([`ConfigFile::subscription`]; `main.rs`'s reload arm is what re-applies
 /// the result to the running panel).
 ///
-/// `margin`/`height` are `Option<f32>` rather than plain `f32`: "absent
+/// `height` and the four paddings are `Option<f32>` rather than plain `f32`: "absent
 /// knob → today's behavior" (the module doc comment's resilience rules)
 /// needs a theme in hand to know what "today's behavior" *is* (the
-/// `sizes.panel_bar`/`sizes.panel_margin_ledger` tokens), and `PanelConfig`
+/// `sizes.panel_bar` and `sizes.panel_margin_ledger*` tokens), and `PanelConfig`
 /// itself is built before `main.rs` necessarily has a `&Theme` reference
 /// threaded all the way through parsing. Resolving the `Option` against a
-/// theme is [`PanelConfig::height`]/[`PanelConfig::margin`]'s job, called at
-/// the two sites in `main.rs`'s layer-shell setup that actually need a
+/// theme is [`PanelConfig::height`]/[`PanelConfig::padding`]'s job, called at
+/// the sites in `main.rs`'s layer-shell setup that actually need a
 /// concrete number — this is the same "tokens are the only source of a real
 /// default number" discipline CLAUDE.md asks of the rest of the codebase.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PanelConfig {
     pub style: PanelStyle,
     pub edge: Edge,
-    pub margin: Option<f32>,
     pub height: Option<f32>,
+    /// The `padding-*` settings, one per side — see
+    /// [`PanelConfig::padding`], which fills in the ones left out.
+    pub padding_top: Option<f32>,
+    pub padding_right: Option<f32>,
+    pub padding_bottom: Option<f32>,
+    pub padding_left: Option<f32>,
     pub left: Vec<ModuleName>,
     pub center: Vec<ModuleName>,
     pub right: Vec<ModuleName>,
@@ -456,9 +520,13 @@ pub struct PanelConfig {
     /// glyph the panel always drew before this knob existed). Resolved at
     /// parse time, same as `mark` above.
     pub launcher: Option<String>,
-    /// Which glyph the Claude Code module leads its dot row with — see
+    /// Which glyph stands for a Claude Code session in the AI island — see
     /// [`ClaudeIcon`].
     pub claude_icon: ClaudeIcon,
+    /// How the AI island shows a session's status — see [`AiStyle`].
+    pub ai_style: AiStyle,
+    /// The shape of the niri column strip (see [`StripStyle`]).
+    pub strip_style: StripStyle,
     /// The focused-window-title module's own knobs — see
     /// [`WindowTitleConfig`]. A *table* rather than two top-level keys
     /// because both knobs belong to one module, and because that is the
@@ -475,12 +543,10 @@ impl Default for PanelConfig {
     /// "Media is a status glyph" — and heads the cluster, ahead of
     /// volume; Bluetooth sits with the other radios, immediately after
     /// Wi-Fi; `claude`, `antigravity` and `tray` close the region — and
-    /// `main.rs` renders those three as standalone groups *beside* the status
-    /// cluster rather than inside it, see `Panel::bar_view`'s right-region
-    /// split, decided 2026-08-01 and extended 2026-08-14: the Claude Code
-    /// dots are their own island, the Antigravity dots another immediately
-    /// right of them, both left of the tray — and `notifications`, added
-    /// 2026-09-05, closes the list as the fourth such group at the very
+    /// `main.rs` renders them as standalone groups *beside* the status
+    /// cluster rather than inside it, see `Panel::right_region_split`: the
+    /// first two names share one AI island, left of the tray — and
+    /// `notifications` closes the list as a group of its own at the very
     /// trailing end). Top edge, ledger style, the
     /// built-in Mannaz mark
     /// clicking through to `fuzzel` ([`DEFAULT_LAUNCHER`]). This is
@@ -490,8 +556,11 @@ impl Default for PanelConfig {
         PanelConfig {
             style: PanelStyle::Ledger,
             edge: Edge::Top,
-            margin: None,
             height: None,
+            padding_top: None,
+            padding_right: None,
+            padding_bottom: None,
+            padding_left: None,
             left: vec![ModuleName::Mark, ModuleName::WindowTitle],
             center: vec![ModuleName::Clock, ModuleName::NiriColumns],
             right: vec![
@@ -508,12 +577,39 @@ impl Default for PanelConfig {
             mark: MarkSource::BuiltinMannaz,
             launcher: Some(DEFAULT_LAUNCHER.to_string()),
             claude_icon: ClaudeIcon::Anthropic,
+            ai_style: AiStyle::Tint,
+            strip_style: StripStyle::Knotwork,
             window_title: WindowTitleConfig::default(),
         }
     }
 }
 
 impl PanelConfig {
+    /// Whether `name` is in any of the three module lists. For the agents this
+    /// is the whole question of who appears in the AI island.
+    pub fn lists(&self, name: ModuleName) -> bool {
+        [&self.left, &self.center, &self.right]
+            .iter()
+            .any(|list| list.contains(&name))
+    }
+
+    /// The left, center and right module lists as they are laid out: the first
+    /// agent name of all three keeps its place, which becomes the AI island's,
+    /// and later agent names are dropped. That is what makes it one island
+    /// however the lists are written.
+    pub fn regions(&self) -> [Vec<ModuleName>; 3] {
+        let mut placed = false;
+        // Teaching note: `mem::replace` stores `true` and hands back what was
+        // there before, so only the first agent name sees `false`. `map` on an
+        // array runs left to right, which is the order that decides the place.
+        [&self.left, &self.center, &self.right].map(|list| {
+            list.iter()
+                .copied()
+                .filter(|name| !name.is_agent() || !std::mem::replace(&mut placed, true))
+                .collect()
+        })
+    }
+
     /// The height (logical pixels) the bar's layer-shell surface and
     /// exclusive zone should use: the `height` knob if set, otherwise
     /// `theme.sizes.panel_bar` — today's hardcoded value.
@@ -521,29 +617,41 @@ impl PanelConfig {
         self.height.unwrap_or(theme.sizes.panel_bar)
     }
 
-    /// The panel's **inset from the screen edge** (logical pixels,
-    /// horizontal): the `margin` knob if set, otherwise
-    /// `panel_margin_ledger` — for **both** styles. Islands originally used
-    /// the wider `panel_margin_islands` (26); Jordan matched the two on
-    /// 2026-08-01 (islands now share the ledger bar's inset, recorded in the
-    /// style guide's Sizes table), so the style no longer changes the
-    /// resolved margin. The match stays written out so a future style with a
-    /// genuinely different inset has an obvious slot.
+    /// The **space around the panel** (the bar, or the row of islands) in
+    /// logical pixels: each `padding-*` knob if set, otherwise the theme's
+    /// token. The sides default to `panel_margin_ledger`, top and bottom to
+    /// `panel_margin_ledger_top`, in **both** styles.
     ///
-    /// This is the style guide's own meaning of "panel margin", and as of
-    /// the floating-pill change it is literally that: `main.rs` feeds it to
-    /// the bar's layer-shell side margins, so the surface stops this many
-    /// pixels short of each screen edge. It used to be applied as padding
-    /// *inside* an edge-to-edge bar instead; the bar's content padding is
-    /// now derived from the bar and pill heights and is not configurable (see
-    /// `Panel::bar_view`). The vertical counterpart — the gap between the
-    /// anchored edge and the bar — is the `sizes.panel_margin_ledger_top`
-    /// token, with no config knob of its own.
-    pub fn margin(&self, theme: &Theme) -> f32 {
-        self.margin.unwrap_or(match self.style {
-            PanelStyle::Ledger | PanelStyle::Islands => theme.sizes.panel_margin_ledger,
-        })
+    /// The sides are physical: `top` is the top of the panel whichever
+    /// screen edge it is on. So on a top bar `top` is the gap to the screen
+    /// edge and `bottom` the gap to the windows, and on a bottom bar it is
+    /// the other way round. Turning these four numbers into layer-shell
+    /// margins and an exclusive zone is `SurfaceGeometry::of`'s job in
+    /// `main.rs`.
+    ///
+    /// This is space *outside* the panel. The padding inside the bar and
+    /// inside an island is derived from the theme and has no knob.
+    pub fn padding(&self, theme: &Theme) -> Padding {
+        let sides = theme.sizes.panel_margin_ledger;
+        let ends = theme.sizes.panel_margin_ledger_top;
+        Padding {
+            top: self.padding_top.unwrap_or(ends),
+            right: self.padding_right.unwrap_or(sides),
+            bottom: self.padding_bottom.unwrap_or(ends),
+            left: self.padding_left.unwrap_or(sides),
+        }
     }
+}
+
+/// The space around the panel, resolved against a theme — what
+/// [`PanelConfig::padding`] returns. Named fields rather than a tuple, so a
+/// call site can't mix up two sides by position.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Padding {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
 }
 
 /// What the `[panel]` table says: the settings, plus a warning for every part
@@ -608,16 +716,22 @@ impl PanelSettings {
         // lends it out for that one call and hands it back afterwards.
         let warn = &mut warnings;
 
+        if table.contains_key("margin") {
+            warn.push(RETIRED_MARGIN.to_owned());
+        }
         if table.contains_key("colors") {
             warn.push(RETIRED_COLORS.to_owned());
         }
         let config = PanelConfig {
             style: read_choice(table, "style", parse_style, warn).unwrap_or_default(),
             edge: read_choice(table, "edge", parse_edge, warn).unwrap_or_default(),
-            margin: read_number(table, "margin", |n| n.is_finite(), warn),
             // A bar less than a pixel high is not something the compositor
             // accepts: it ends the connection, and the panel with it.
             height: read_number(table, "height", |n| n.is_finite() && n >= 1.0, warn),
+            padding_top: read_padding(table, "padding-top", warn),
+            padding_right: read_padding(table, "padding-right", warn),
+            padding_bottom: read_padding(table, "padding-bottom", warn),
+            padding_left: read_padding(table, "padding-left", warn),
             left: read_module_list(table, "left", warn).unwrap_or(defaults.left),
             center: read_module_list(table, "center", warn).unwrap_or(defaults.center),
             right: read_module_list(table, "right", warn).unwrap_or(defaults.right),
@@ -625,11 +739,19 @@ impl PanelSettings {
             launcher: read_launcher(table, warn),
             claude_icon: read_choice(table, "claude-icon", ClaudeIcon::parse, warn)
                 .unwrap_or_default(),
+            ai_style: read_choice(table, "ai-style", AiStyle::parse, warn).unwrap_or_default(),
+            strip_style: read_choice(table, "strip-style", StripStyle::parse, warn)
+                .unwrap_or_default(),
             window_title: read_window_title(table, warn),
         };
         PanelSettings { config, warnings }
     }
 }
+
+/// The warning for a `margin` key carried over from an older config.
+const RETIRED_MARGIN: &str = "margin is no longer read — write its number as both \
+     padding-left and padding-right (padding-top and padding-bottom set the space above and \
+     below the panel); delete margin to stop seeing this hint";
 
 /// The warning for a `colors` table carried over from an older config.
 const RETIRED_COLORS: &str = "colors is no longer read — the panel follows the Midgard theme. \
@@ -965,7 +1087,7 @@ fn read_choice<T>(
 }
 
 /// `table.get(name)` as an `f32`, accepting either TOML integers
-/// (`margin = 26`) or floats (`margin = 26.0`). Anything else (a string, a
+/// (`height = 40`) or floats (`height = 40.5`). Anything else (a string, a
 /// boolean, an array), or a number `usable` refuses, warns and defaults.
 ///
 /// TOML can also spell `nan`, which is why every caller asks for a finite
@@ -983,6 +1105,11 @@ fn read_number(
         warnings.push(format!("{name} {value} is not usable — using default"));
     }
     number
+}
+
+/// One `padding-*` key: any finite number from 0 up.
+fn read_padding(table: &Table, name: &str, warnings: &mut Vec<String>) -> Option<f32> {
+    read_number(table, name, |n| n.is_finite() && n >= 0.0, warnings)
 }
 
 fn number_as_f32(value: &Value) -> Option<f32> {
@@ -1065,7 +1192,7 @@ fn read_window_title(table: &Table, warnings: &mut Vec<String>) -> WindowTitleCo
     }
 }
 
-/// `max-chars` as a positive count. Unlike `margin`/`height` (which accept
+/// `max-chars` as a positive count. Unlike `height` and the paddings (which accept
 /// floats, since a logical pixel can sensibly be fractional) this is a count
 /// of characters, so only TOML integers qualify — and only positive ones: a
 /// `max-chars = 0` would render every title as a bare `…`, and a negative
@@ -1174,8 +1301,11 @@ mod tests {
         let toml = r##"
             style = "islands"
             edge = "bottom"
-            margin = 26
             height = 40
+            padding-top = 1
+            padding-right = 2
+            padding-bottom = 3
+            padding-left = 4
 
             left   = ["mark", "window-title", "mpris"]
             center = ["clock", "niri-columns"]
@@ -1184,6 +1314,8 @@ mod tests {
             mark = "builtin:notch"
             launcher = "wofi --show drun"
             claude-icon = "claude-code"
+            ai-style = "tile"
+            strip-style = "beard"
 
             [window-title]
             max-chars = 24
@@ -1193,8 +1325,11 @@ mod tests {
 
         assert_eq!(config.style, PanelStyle::Islands);
         assert_eq!(config.edge, Edge::Bottom);
-        assert_eq!(config.margin, Some(26.0));
         assert_eq!(config.height, Some(40.0));
+        assert_eq!(config.padding_top, Some(1.0));
+        assert_eq!(config.padding_right, Some(2.0));
+        assert_eq!(config.padding_bottom, Some(3.0));
+        assert_eq!(config.padding_left, Some(4.0));
         assert_eq!(
             config.left,
             vec![ModuleName::Mark, ModuleName::WindowTitle, ModuleName::Mpris]
@@ -1218,6 +1353,8 @@ mod tests {
         assert_eq!(config.mark, MarkSource::BuiltinNotch);
         assert_eq!(config.launcher, Some("wofi --show drun".to_string()));
         assert_eq!(config.claude_icon, ClaudeIcon::ClaudeCode);
+        assert_eq!(config.ai_style, AiStyle::Tile);
+        assert_eq!(config.strip_style, StripStyle::Beard);
         assert_eq!(
             config.window_title,
             WindowTitleConfig {
@@ -1308,8 +1445,8 @@ mod tests {
         for (line, name) in [
             ("style = \"cloud\"", "style"),
             ("style = 3", "style"),
-            ("margin = \"wide\"", "margin"),
-            ("margin = nan", "margin"),
+            ("padding-left = \"wide\"", "padding-left"),
+            ("padding-bottom = -1", "padding-bottom"),
             ("height = 0", "height"),
             ("height = -40", "height"),
             ("height = inf", "height"),
@@ -1321,6 +1458,10 @@ mod tests {
             ("mark = \"builtin:bogus\"", "mark"),
             ("launcher = 7", "launcher"),
             ("claude-icon = \"clod\"", "claude-icon"),
+            ("ai-style = \"dots\"", "ai-style"),
+            ("ai-style = 1", "ai-style"),
+            ("strip-style = \"dashes\"", "strip-style"),
+            ("strip-style = 3", "strip-style"),
             ("window-title = 5", "window-title"),
             ("window-title.max-chars = 0", "max-chars"),
             ("height = 99999999999999999999", "height"),
@@ -1632,6 +1773,69 @@ mod tests {
         assert_eq!(typo.claude_icon, ClaudeIcon::Anthropic);
     }
 
+    /// The three looks, and the default for a config that says nothing.
+    #[test]
+    fn ai_style_takes_tint_badge_and_tile() {
+        for (toml, expected) in [
+            ("", AiStyle::Tint),
+            ("ai-style = \"tint\"", AiStyle::Tint),
+            ("ai-style = \"badge\"", AiStyle::Badge),
+            ("ai-style = \"tile\"", AiStyle::Tile),
+        ] {
+            assert_eq!(parse(toml).ai_style, expected, "{toml:?}");
+        }
+    }
+
+    /// The three shapes, and the default for a config that says nothing.
+    #[test]
+    fn strip_style_takes_knotwork_twist_and_beard() {
+        for (toml, expected) in [
+            ("", StripStyle::Knotwork),
+            ("strip-style = \"knotwork\"", StripStyle::Knotwork),
+            ("strip-style = \"twist\"", StripStyle::Twist),
+            ("strip-style = \"beard\"", StripStyle::Beard),
+        ] {
+            assert_eq!(parse(toml).strip_style, expected, "{toml:?}");
+        }
+    }
+
+    /// The agents share one island, so only the first agent name in the three
+    /// lists keeps a place. Every other module stays where it was.
+    #[test]
+    fn the_first_agent_name_holds_the_place_of_the_ai_island() {
+        use ModuleName::{Antigravity, Battery, Claude, Clock, Mark, Tray};
+        let regions = |left: &[ModuleName], center: &[ModuleName], right: &[ModuleName]| {
+            PanelConfig {
+                left: left.to_vec(),
+                center: center.to_vec(),
+                right: right.to_vec(),
+                ..PanelConfig::default()
+            }
+            .regions()
+        };
+
+        assert_eq!(
+            regions(&[Mark], &[Clock], &[Battery, Antigravity, Claude, Tray]),
+            [vec![Mark], vec![Clock], vec![Battery, Antigravity, Tray]]
+        );
+        assert_eq!(
+            regions(&[Mark, Claude], &[Clock], &[Antigravity, Battery]),
+            [vec![Mark, Claude], vec![Clock], vec![Battery]]
+        );
+        assert_eq!(
+            regions(&[Mark], &[Clock], &[Battery]),
+            [vec![Mark], vec![Clock], vec![Battery]]
+        );
+    }
+
+    #[test]
+    fn a_module_is_listed_wherever_its_name_stands() {
+        let config = parse("left = [\"claude\"]\ncenter = []\nright = [\"tray\"]");
+        assert!(config.lists(ModuleName::Claude));
+        assert!(config.lists(ModuleName::Tray));
+        assert!(!config.lists(ModuleName::Antigravity));
+    }
+
     /// `launcher`'s three shapes: absent → `DEFAULT_LAUNCHER`, `"none"` →
     /// disabled, anything else → passed through verbatim as the command
     /// line. Unlike `mark_source_parses_all_four_forms`, there is no
@@ -1733,43 +1937,123 @@ mod tests {
         );
     }
 
-    /// `height`/`margin` resolve to the theme's tokens when the knob is
-    /// absent — the "absent knob → today's behavior" rule, proven against
+    /// `height` and the paddings resolve to the theme's tokens when the knob
+    /// is absent — the "absent knob → today's behavior" rule, proven against
     /// the real `midgard::Theme` rather than a hand-copied
     /// number (which could drift from the token silently).
     #[test]
-    fn absent_height_and_margin_resolve_to_theme_defaults() {
+    fn absent_height_and_paddings_resolve_to_theme_defaults() {
         let theme = Theme::default();
         let config = PanelConfig::default();
         assert_eq!(config.height(&theme), theme.sizes.panel_bar);
-        assert_eq!(config.margin(&theme), theme.sizes.panel_margin_ledger);
+        assert_eq!(
+            config.padding(&theme),
+            Padding {
+                top: theme.sizes.panel_margin_ledger_top,
+                right: theme.sizes.panel_margin_ledger,
+                bottom: theme.sizes.panel_margin_ledger_top,
+                left: theme.sizes.panel_margin_ledger,
+            }
+        );
     }
 
     /// An explicit knob wins over the theme default.
     #[test]
-    fn explicit_height_and_margin_override_the_theme() {
+    fn explicit_height_overrides_the_theme() {
         let theme = Theme::default();
         let config = PanelConfig {
             height: Some(64.0),
-            margin: Some(12.0),
             ..PanelConfig::default()
         };
         assert_eq!(config.height(&theme), 64.0);
-        assert_eq!(config.margin(&theme), 12.0);
     }
 
-    /// `margin`/`height` take a TOML integer or float, and anything else
-    /// warns and defaults to the theme token — the per-knob rule applied to
-    /// the two numeric knobs.
+    /// Each padding setting lands on its own side, as an integer or a
+    /// decimal, and the sides left out stay with the theme.
     #[test]
-    fn margin_and_height_accept_integers_and_floats_only() {
-        let numbers = parse("margin = 26\nheight = 40.5");
-        assert_eq!(numbers.margin, Some(26.0));
-        assert_eq!(numbers.height, Some(40.5));
+    fn each_padding_setting_works_alone() {
+        let theme = Theme::default();
+        let defaults = PanelConfig::default().padding(&theme);
 
-        let nonsense = parse("margin = \"twenty\"\nheight = true");
-        assert_eq!(nonsense.margin, None);
-        assert_eq!(nonsense.height, None);
+        let top = parse("padding-top = 3").padding(&theme);
+        assert_eq!(
+            top,
+            Padding {
+                top: 3.0,
+                ..defaults
+            }
+        );
+        let right = parse("padding-right = 4.5").padding(&theme);
+        assert_eq!(
+            right,
+            Padding {
+                right: 4.5,
+                ..defaults
+            }
+        );
+        let bottom = parse("padding-bottom = 0").padding(&theme);
+        assert_eq!(
+            bottom,
+            Padding {
+                bottom: 0.0,
+                ..defaults
+            }
+        );
+        let left = parse("padding-left = 7").padding(&theme);
+        assert_eq!(
+            left,
+            Padding {
+                left: 7.0,
+                ..defaults
+            }
+        );
+    }
+
+    /// A negative, non-finite or non-number padding costs only that side,
+    /// and is reported by name.
+    #[test]
+    fn a_bad_padding_resets_only_that_setting() {
+        for key in [
+            "padding-top",
+            "padding-right",
+            "padding-bottom",
+            "padding-left",
+        ] {
+            for bad in ["-1", "-0.5", "nan", "inf", "\"wide\"", "true"] {
+                let other = if key == "padding-top" {
+                    "padding-left"
+                } else {
+                    "padding-top"
+                };
+                let found = settings(&format!("{key} = {bad}\n{other} = 5"));
+                let expected = parse(&format!("{other} = 5"));
+                assert_eq!(found.config, expected, "{key} = {bad}");
+                assert_eq!(found.warnings.len(), 1, "{:?}", found.warnings);
+                assert!(found.warnings[0].contains(key), "{:?}", found.warnings);
+            }
+        }
+    }
+
+    /// `margin` changes nothing any more, and one hint says what to write.
+    #[test]
+    fn a_leftover_margin_is_ignored_and_reported_with_its_replacement() {
+        for contents in ["margin = 26", "margin = \"wide\""] {
+            let found = settings(contents);
+            assert_eq!(found.config, PanelConfig::default(), "{contents}");
+            assert_eq!(found.warnings.len(), 1, "{:?}", found.warnings);
+            for name in ["margin", "padding-left", "padding-right"] {
+                assert!(found.warnings[0].contains(name), "{:?}", found.warnings);
+            }
+        }
+    }
+
+    /// `height` takes a TOML integer or float, and anything else warns and
+    /// defaults to the theme token.
+    #[test]
+    fn height_accepts_integers_and_floats_only() {
+        assert_eq!(parse("height = 40.5").height, Some(40.5));
+        assert_eq!(parse("height = 40").height, Some(40.0));
+        assert_eq!(parse("height = true").height, None);
     }
 
     /// A leftover `[colors]` table changes nothing: the document parses to

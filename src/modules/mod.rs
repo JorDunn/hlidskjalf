@@ -51,17 +51,11 @@
 //! writing any other module fed by a broadcast signal rather than a proxied
 //! service.
 //!
-//! `claude.rs` is also the first module to add two things to the standard
-//! surface above, both of which the next module with logic of its own should
-//! copy rather than reinvent. It exposes an `fn update(&mut self, message:
-//! Message)` — `main.rs` unwraps only the outer `Message::ClaudeCode(..)` and
-//! delegates, instead of destructuring the inner variants in `Panel::update` —
-//! and it is the one module whose `subscription` is *conditional on its own
-//! state*: an `iced::time::every` animation timer runs beside the bus worker
-//! only while a session is actually working. That timer is Jordan's explicitly
-//! sanctioned exception (2026-07-31) to CLAUDE.md's "nothing ticks faster than
-//! the clock"; the gating is what keeps it an animation rather than a poll,
-//! and the reasoning is written out in full at that `subscription`.
+//! `claude.rs` is also the first module with an `fn update(&mut self, message:
+//! Message)`, which the next module with logic of its own should copy rather
+//! than reinvent: `main.rs` unwraps only the outer `Message::ClaudeCode(..)`
+//! and delegates, instead of destructuring the inner variants in
+//! `Panel::update`.
 //!
 //! `antigravity.rs` (Stage 25) is a **deliberate standalone copy** of
 //! `claude.rs` for Google's Antigravity CLI (`agy`), not an abstraction over
@@ -72,9 +66,19 @@
 //! (`io.nodetwo.Midgard.ClaudeCode1` vs `io.nodetwo.Midgard.Antigravity1`) precisely so neither
 //! agent's sessions can land in the other's fold. The one genuinely new piece
 //! of logic is its `"seen"` status: agy has no `SessionStart` hook, so its
-//! statusline — which re-broadcasts several times a second — seeds the dot
+//! statusline — which re-broadcasts several times a second — seeds the session
 //! conditionally rather than overwriting whatever the hooks last set. Read
 //! that module's `fold` before touching either agent's fold.
+//!
+//! `agents.rs` is where the two meet, and only on screen: `claude.rs` and
+//! `antigravity.rs` listen and have no view, and `agents.rs` draws the
+//! sessions of both in one AI island and has no signal source. It is the one
+//! module whose `subscription` is *conditional*: an `iced::time::every`
+//! animation timer that exists only while a running session is on screen. That
+//! timer is Jordan's explicitly sanctioned exception (2026-07-31) to
+//! CLAUDE.md's "nothing ticks faster than the clock"; the gating is what keeps
+//! it an animation rather than a poll, and the reasoning is written out in
+//! full in that module's doc comment.
 //!
 //! `bluetooth.rs` is the zbus bridge's **fan-in** case: BlueZ reports the
 //! state this module renders through three different signals
@@ -130,6 +134,7 @@
 //! read its doc comment's table before assuming any other module's single
 //! source of truth generalises.
 
+pub mod agents;
 pub mod antigravity;
 pub mod battery;
 pub mod bluetooth;

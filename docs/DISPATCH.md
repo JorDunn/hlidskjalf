@@ -84,15 +84,9 @@ slot as usual.
 
 ## Release notes
 
--   **Releases are held until the apps that share the D-Bus names are ready.**
-    Open no `dev` to `main` release PR until JorDunn/saola-notifications#4 and
-    JorDunn/saola-capture#2 are ready to release: the new D-Bus names (#27) only
-    work with matching releases. Until then, also leave any `chore: release`
-    PR that release-plz opens on `main` unmerged.
 -   release-plz runs only on `main`. Each push there makes it open or update
     its `chore: release` PR (version bump and changelog); merging that PR
     creates the `v*` tag (`saola-panel-v*` up to 0.3.0). Never bump the version
     or edit `CHANGELOG.md` by hand.
--   After the hold, Jordan merges the `dev` to `main` release PR with a merge
-    commit, and then the `chore: release` PR. Level `dev` with `main` once the
-    tag exists.
+-   Jordan merges the `dev` to `main` release PR with a merge commit, and then
+    the `chore: release` PR. Level `dev` with `main` once the tag exists.

@@ -13,7 +13,7 @@
 //!   **text on the island's own scrim**, exactly like every other module's bar
 //!   text. An ivory pill nested inside the translucent ink island would be a
 //!   surface inside a surface — and in the centre island the one solid ivory
-//!   element is the niri-columns strip's focused dash, not the clock.
+//!   element is the focused part of the niri-columns braid, not the clock.
 //!
 //! Teaching note (why the module knows this at all): layout *mechanics* —
 //! rows, spacers, alignment, which island a module lands in — stay entirely in

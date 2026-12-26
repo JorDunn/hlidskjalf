@@ -2,11 +2,12 @@
 //!
 //! One **floating bar** — not an edge-to-edge strip. The layer-shell
 //! surface still anchors to three edges (so it stretches with the output),
-//! but it carries margins: `sizes.panel_margin_ledger` at the sides and
-//! `sizes.panel_margin_ledger_top` at the anchored edge, which is what lifts
-//! the bar clear of the screen and lets `style::container::bar_pill` shape
-//! its ends with the theme's `radius.control`. It anchors to the top edge by default
-//! (or the
+//! but it carries margins: the `padding-*` settings, which default to
+//! `sizes.panel_margin_ledger` at the sides and
+//! `sizes.panel_margin_ledger_top` at the anchored edge. That is what
+//! lifts the bar clear of the screen and lets `style::container::bar_pill`
+//! shape its ends with the theme's `radius.control`. It anchors to the top
+//! edge by default (or the
 //! bottom edge with `config.toml`'s `edge = "bottom"` — see "Stage 14" below),
 //! reserving an exclusive zone so tiled windows sit beside it. Stage 3 lays
 //! the bar out ledger-style — left / center
@@ -117,11 +118,14 @@
 //!   later left the mark and media clusters unclickable, and is the story
 //!   of why the three surfaces became one strip (see [`IslandKind`]).
 
+mod braid;
 mod config;
 mod icons;
 mod modules;
 mod popover;
 mod popovers;
+#[cfg(test)]
+mod testing;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -137,6 +141,7 @@ use iced_layershell::to_layer_message;
 use midgard::live::AppearanceEvent;
 use midgard::theme::PADDINGS;
 use midgard::{style, to_iced_theme, Chrome, Theme};
+use modules::agents::Agents;
 use modules::antigravity::Antigravity;
 use modules::battery::Battery;
 use modules::claude::ClaudeCode;
@@ -373,7 +378,8 @@ struct SurfaceGeometry {
     /// Because the surface is anchored to left *and* right, the side margins
     /// shrink the stretched width by that much on each side; the
     /// anchored-edge margin is the gap between the screen edge and the
-    /// surface.
+    /// surface. A panel surface takes these three from the `padding-*`
+    /// settings and leaves the fourth, on the unanchored side, at 0.
     margin: (i32, i32, i32, i32),
     /// Pixels along the anchored edge that the compositor should keep clear
     /// of tiled windows. See [`SurfaceGeometry::of`] for the arithmetic and
@@ -414,12 +420,14 @@ impl SurfaceGeometry {
     /// margin to the reserved area themselves (measured on niri while
     /// writing Stage 15: with `exclusive_zone = 48` and `margin.top = 18`, a
     /// maximized window's tile height dropped by exactly 66 px — 48 + 18,
-    /// the margin counted once). As of 2026-08-01 the zone we pass is
-    /// **height + one edge margin**: the extra margin is a bottom gap, so
-    /// tiled windows keep the same breathing room below the panel as the
-    /// top margin gives it above (Jordan's ask). Total reserved strip =
-    /// zone + margin = height + 2 × edge margin: 84 for the ledger bar
-    /// (48+18+18), 76 for the islands strip (40+18+18).
+    /// the margin counted once). So the zone we pass is **height + the
+    /// window-side padding** (`padding-bottom` on a top bar, `padding-top`
+    /// on a bottom bar), and the anchored-edge margin is the screen-side
+    /// padding. Total reserved strip = zone + margin = height + both
+    /// vertical paddings, so tiled windows start right after the window-side
+    /// gap. With the default paddings the two gaps are equal (Jordan's ask,
+    /// 2026-08-01): 84 for the ledger bar (48+18+18), 76 for the islands
+    /// strip (40+18+18).
     ///
     /// Both panel surfaces reserve their own strip — with the islands a
     /// single surface (2026-08-01, see `IslandKind`'s doc comment for the
@@ -445,12 +453,18 @@ impl SurfaceGeometry {
     /// reservation on the output. Its edge margin is therefore not
     /// `popover_top` itself but the **gap**: `popover_top` minus the strip
     /// the panel reserves (exclusive zone + anchored-edge margin — wlr
-    /// compositors add the margin to the reservation). Since the bottom-gap
-    /// change (2026-08-01) that strip already exceeds `popover_top` — 84 in
+    /// compositors add the margin to the reservation). With the default
+    /// paddings and height that strip already exceeds `popover_top` — 84 in
     /// ledger style (48+18+18), 76 in islands (40+18+18) — so the gap
     /// clamps to 0 and the popover sits flush against the reserved strip,
-    /// i.e. exactly one edge margin (18) below the panel's bottom edge: the
-    /// same breathing room tiled windows now get.
+    /// i.e. exactly the window-side padding away from the panel: the same
+    /// breathing room tiled windows get.
+    ///
+    /// Once `padding-top` or `padding-bottom` is set, `popover_top` is out
+    /// of the picture and the gap is always 0, so the distance from panel to
+    /// popover stays the window-side padding, down to none at all. With both
+    /// left to the theme, `popover_top` still applies, which only shows on a
+    /// bar made short enough with `height`.
     ///
     /// The strip is read back from the panel's own [`SurfaceGeometry`]
     /// (via [`initial_role`]) rather than re-derived from tokens, so a
@@ -468,13 +482,10 @@ impl SurfaceGeometry {
     /// surfaces measure from the same baseline, so they move together under
     /// any neighbour.
     ///
-    /// The side inset is `config.margin(theme)` — `panel_margin_ledger`
-    /// (20) in both styles since the islands margins were matched to the
-    /// ledger's — which lines the popover's right edge up with the end of
-    /// the panel it hangs from. It also means a user who moves the panel
-    /// with `margin` in `config.toml` moves the popover with it. (If
-    /// libmidgard ever grows a dedicated `popover_margin` token, this is
-    /// the line to change.)
+    /// The side inset is `padding-right`, the side the popover is anchored
+    /// to, which lines its right edge up with the end of the panel it hangs
+    /// from. (If libmidgard ever grows a dedicated `popover_margin` token,
+    /// this is the line to change.)
     fn of(role: SurfaceRole, config: &config::PanelConfig, theme: &Theme) -> Self {
         // Popovers share none of the panel surfaces' geometry — different
         // layer, different anchors, a real width, keyboard focus — so they
@@ -486,18 +497,21 @@ impl SurfaceGeometry {
             // own geometry instead of repeating the strip arithmetic here
             // means the two can't drift.
             let panel = Self::of(initial_role(config), config, theme);
-            let strip = panel.exclusive_zone
-                + match config.edge {
-                    config::Edge::Top => panel.margin.0,
-                    config::Edge::Bottom => panel.margin.2,
-                };
-            // Clamped at 0: with the bottom-gap reservation the strip
-            // already passes `popover_top`, so the popover sits flush
-            // against the reserved strip — one edge margin below the panel —
-            // and can never climb back over its trigger. See the doc
+            let strip = panel.exclusive_zone.saturating_add(match config.edge {
+                config::Edge::Top => panel.margin.0,
+                config::Edge::Bottom => panel.margin.2,
+            });
+            // 0 puts the popover against the reserved strip, the window-side
+            // padding away from the panel. Only a config with no vertical
+            // padding of its own reaches for `popover_top`. Clamped at 0, so
+            // the popover can never climb back over its trigger. See the doc
             // comment for the full derivation.
-            let gap = (theme.sizes.popover_top as i32 - strip).max(0);
-            let side = config.margin(theme) as i32;
+            let gap = if config.padding_top.is_none() && config.padding_bottom.is_none() {
+                (theme.sizes.popover_top as i32 - strip).max(0)
+            } else {
+                0
+            };
+            let side = config.padding(theme).right as i32;
 
             return Self {
                 // Two edges only: the panel's edge and the right-hand side.
@@ -543,62 +557,46 @@ impl SurfaceGeometry {
 
         // Tokens are f32 logical pixels (GUI convention); the layer-shell
         // protocol speaks integer pixels. The casts below are the one place
-        // a size token crosses that boundary. Teaching note: `as u32` /
-        // `as i32` truncate, which is fine here — every value is a whole
-        // number by construction (a token default, or a TOML integer knob).
-        let (height, side_margin, edge_margin) = match role {
-            SurfaceRole::Bar => (
-                config.height(theme),
-                config.margin(theme),
-                // The ledger bar is inset by a *different* amount at the
-                // anchored edge (18) than at the sides (20) — the concept's
-                // proportions, measured off the mockup in Stage 14.5.
-                theme.sizes.panel_margin_ledger_top,
-            ),
-            SurfaceRole::Islands => (
-                // The islands strip is a `panel_pill` (40), not a
-                // `panel_bar` (48). `config.height` can't be used directly:
-                // it resolves an absent knob to `panel_bar` for *both*
-                // styles. Reading the `Option` here keeps an explicit
-                // `height = 52` in `config.toml` working while defaulting to
-                // the islands token.
-                config.height.unwrap_or(theme.sizes.panel_pill),
-                // Islands share the ledger bar's insets as of 2026-08-01
-                // (Jordan: the islands should match the ledger panel):
-                // `panel_margin_ledger` at the sides via `config.margin`,
-                // `panel_margin_ledger_top` at the anchored edge. The old
-                // uniform `panel_margin_islands` (26) inset is retired.
-                config.margin(theme),
-                theme.sizes.panel_margin_ledger_top,
-            ),
+        // a size crosses that boundary. Teaching note: `as u32` / `as i32`
+        // drop the fraction, so a setting of 10.5 is 10 pixels on screen.
+        let height = match role {
+            SurfaceRole::Bar => config.height(theme),
+            // The islands strip is a `panel_pill` (40), not a `panel_bar`
+            // (48). `config.height` can't be used directly: it resolves an
+            // absent knob to `panel_bar` for *both* styles. Reading the
+            // `Option` here keeps an explicit `height = 52` in `config.toml`
+            // working while defaulting to the islands token.
+            SurfaceRole::Islands => config.height.unwrap_or(theme.sizes.panel_pill),
             // Unreachable: the `if let` above returns for every popover.
-            // Spelled out rather than folded into the `Island` arm so that a
+            // Spelled out rather than folded into another arm so that a
             // future role added to `SurfaceRole` still makes this `match`
             // fail to compile instead of silently inheriting island geometry.
             SurfaceRole::Popover(_) => unreachable!("popovers return above"),
+        } as u32;
+
+        // Both styles take the same space around them (Jordan: the islands
+        // should match the ledger panel). The settings name physical sides,
+        // so the anchored edge decides which vertical padding faces the
+        // screen edge and which faces the windows.
+        let padding = config.padding(theme);
+        let (top, right) = (padding.top as i32, padding.right as i32);
+        let (bottom, left) = (padding.bottom as i32, padding.left as i32);
+        let (margin, window_side) = match config.edge {
+            config::Edge::Top => ((top, right, 0, left), bottom),
+            config::Edge::Bottom => ((0, right, bottom, left), top),
         };
 
-        let (height, side_margin, edge_margin) =
-            (height as u32, side_margin as i32, edge_margin as i32);
-
-        // A reserving surface reserves its own height **plus one more edge
-        // margin as a bottom gap** (Jordan, 2026-08-01: tiled windows should
-        // keep the same breathing room below the panel as above it). The
-        // compositor adds the anchored-edge margin itself, so the total
-        // reserved strip is `height + 2 × edge margin` — 48+18+18 = 84 for
-        // the ledger bar, 40+18+18 = 76 for the islands strip.
-        let exclusive_zone = match role {
-            SurfaceRole::Bar | SurfaceRole::Islands => height as i32 + edge_margin,
-            SurfaceRole::Popover(_) => unreachable!("popovers return above"),
-        };
+        // A reserving surface reserves its own height plus the window-side
+        // padding. The compositor adds the anchored-edge margin itself, so
+        // the total reserved strip is the height plus both vertical
+        // paddings. `saturating_add` because a setting may be absurdly large,
+        // and that must not end the panel.
+        let exclusive_zone = (height as i32).saturating_add(window_side);
 
         Self {
             anchor,
             size: (0, height),
-            margin: match config.edge {
-                config::Edge::Top => (edge_margin, side_margin, 0, side_margin),
-                config::Edge::Bottom => (0, side_margin, edge_margin, side_margin),
-            },
+            margin,
             exclusive_zone,
             // Both panel surfaces take input across their whole full-width
             // strip, exactly like each other (2026-08-01 — see
@@ -732,7 +730,7 @@ enum Message {
     /// the tick's only job is to wake the runtime into rendering again.
     Clock(modules::clock::Message),
     /// Wraps `modules::columns::Message` (currently just `Updated(Columns)`),
-    /// the niri strip's dash row. Unlike the D-Bus modules' snapshots, the
+    /// the niri strip's row of parts. Unlike the D-Bus modules' snapshots, the
     /// payload is *derived* state: the worker folds niri's event stream into
     /// a model of the focused workspace and ships the finished row (see
     /// `modules::columns`). Sits beside the clock in the centre region.
@@ -829,41 +827,35 @@ enum Message {
     /// dedicated OS thread — the panel's second **thread bridge** after
     /// `volume` (see `modules::brightness`'s doc comment).
     Brightness(modules::brightness::Message),
-    /// Wraps `modules::claude::Message` — either `Updated(Sessions)`, the
-    /// folded "what is each of Jordan's Claude Code sessions doing" list
-    /// behind the status-dot row, or `Tick`, one frame of that row's
-    /// breathing animation. Unlike every module above, the source isn't a
-    /// service with state to read — it's a broadcast signal a hook script
+    /// Wraps `modules::claude::Message`: a new list of Claude Code sessions, or
+    /// a new rate-limit snapshot. Unlike every module above, the source isn't
+    /// a service with state to read — it's a broadcast signal a hook script
     /// fires and forgets (see `modules::claude`'s doc comment for the
-    /// signal-listener bridge shape, and for why the animation timer is a
-    /// sanctioned exception to "nothing ticks faster than the clock").
-    /// Also one of the two variants `Panel::update` delegates wholesale to
-    /// the module rather than destructuring itself (the other is
-    /// `Antigravity` just below). Near the end of the right region, per the
-    /// style guide's module order
-    /// (`right = ["volume", "network", "battery", "claude", "antigravity", "tray", …]`).
+    /// signal-listener bridge shape). Delegated wholesale to the module.
     ClaudeCode(modules::claude::Message),
-    /// Wraps `modules::antigravity::Message` — the same three-variant shape as
-    /// `ClaudeCode` above (`Updated`, `UsageUpdated`, `Tick`), for Google's
-    /// Antigravity CLI (`agy`) instead. Its own variant rather than a shared
-    /// "agent" one, matching the standalone-copy decision (Jordan, 2026-08-14):
-    /// two agents, two D-Bus interfaces, two folds that can never mix. Also
-    /// delegated wholesale to the module. Sits between `ClaudeCode` and `Tray`
-    /// in the right region, and renders as its own standalone group beside
-    /// Claude Code's (see `Panel::right_region_split`).
+    /// Wraps `modules::antigravity::Message` — the same two variants as
+    /// `ClaudeCode` above, for Google's Antigravity CLI (`agy`) instead. Its
+    /// own variant rather than a shared one: two agents, two D-Bus
+    /// interfaces, two folds that can never mix. The two meet only on screen,
+    /// in the AI island (`Panel::agent_sessions`).
     Antigravity(modules::antigravity::Message),
+    /// Wraps `modules::agents::Message`: one frame of the AI island's
+    /// breathing animation, the only message the island itself has. See
+    /// `modules::agents` for why this timer is a sanctioned exception to
+    /// "nothing ticks faster than the clock".
+    Agents(modules::agents::Message),
     /// Wraps `modules::tray::Message` (currently just `Updated(Tray)`), the
     /// current set of registered StatusNotifierItems. The first module whose
     /// worker **serves** a D-Bus interface rather than only consuming one:
     /// on a session with no other tray host, the panel itself owns
     /// `org.kde.StatusNotifierWatcher` and this snapshot is a view of its own
-    /// registry (see `modules::tray`'s doc comment). Sits after `claude` in
-    /// the right region, per the style guide's module order.
+    /// registry (see `modules::tray`'s doc comment). Sits after the
+    /// AI island in the right region, per the style guide's module order.
     Tray(modules::tray::Message),
     /// Wraps `modules::notifications::Message` — a fresh reading of
     /// `io.nodetwo.Midgard.Notifications1`'s four properties, the daemon going away, or
     /// one of the bell's two clicks. The **third** variant `Panel::update`
-    /// delegates wholesale (the two agent modules are the others), and the
+    /// delegates wholesale (the two agent listeners are the others), and the
     /// first whose module answers with a `Task`: its clicks are remote calls
     /// on the daemon's proxy, not local state changes.
     ///
@@ -893,13 +885,12 @@ enum Message {
     /// `Panel::open_tray_menu` (the `ContextMenu` arm below) and the
     /// `TrayMenu(..)` arms right after it.
     TrayMenu(popovers::tray_menu::Message),
-    /// Wraps [`popovers::claude_usage::Message`] — the Claude Code usage
-    /// popover's one-shot transcript read answering. Same separation as
-    /// `TrayMenu` above: `modules::claude::Message` is about the bar's dot
-    /// row, while this is about the popover the claude group's trigger
-    /// opens. Produced only by the `Task` `Panel::open_claude_usage` kicks
-    /// off on the trigger click; handled by storing the result while that
-    /// popover is still the open one.
+    /// Wraps [`popovers::claude_usage::Message`] — the one-shot transcript read
+    /// for the AI island's popover answering. Same separation as `TrayMenu`
+    /// above: `modules::claude::Message` is about the sessions, while this is
+    /// about the popover. Produced only by the `Task`
+    /// `Panel::open_agent_usage` kicks off on the trigger click; handled by
+    /// storing the result while that popover is still the open one.
     ClaudeUsage(popovers::claude_usage::Message),
     /// Wraps [`midgard_config::Event`]: the `[panel]` table of `config.toml`
     /// changed on disk, or the file can no longer be read or followed. New
@@ -998,7 +989,7 @@ enum SurfaceRole {
 /// *indicator*, and
 /// it rides in [`IslandKind::Right`] as its own pill — pulled out of the
 /// status cluster by `Panel::right_region_split` exactly as the tray and the
-/// two agent modules are, which is all the separation one glyph earns. A
+/// agents are, which is all the separation one glyph earns. A
 /// dedicated fourth island would need a `config.toml` list of its own to say
 /// what goes in it (see the naming note below), and one bell does not justify
 /// that plumbing. Nothing here forecloses it: it would arrive as one more
@@ -1040,9 +1031,9 @@ struct Panel {
     /// The parsed `config.toml` config, loaded at boot (Stage 14) and swapped
     /// wholesale by a live reload (the `Message::Config` arm). Read
     /// by `Panel::bar_view`/`Panel::module_view` for the module lists;
-    /// `theme`/`edge`/`height`/`margin` were already consumed in
+    /// `theme`/`edge`/`height`/`padding-*` were already consumed in
     /// `main` before `Panel::new` ran (they shape the layer-shell surface
-    /// itself — `margin` is now the surface's screen-edge inset, not
+    /// itself — the paddings are the space around the surface, not
     /// content padding — and that surface exists before any `Panel` does)
     /// but are kept here too
     /// since `PanelConfig` is one small, cheaply-cloned value and splitting
@@ -1087,7 +1078,7 @@ struct Panel {
     /// how a launcher that exits on its own still gets reaped.
     launcher_child: Option<std::process::Child>,
     /// The last niri column strip pushed by the niri IPC worker; starts as
-    /// `Columns::default()` (an empty dash row → renders nothing, which is
+    /// `Columns::default()` (no parts → renders nothing, which is
     /// also what a non-niri session leaves it at forever). Sits beside the
     /// clock in the centre region, per the style guide's
     /// `center = ["clock", "niri-columns"]`.
@@ -1132,23 +1123,19 @@ struct Panel {
     /// where a desktop with no backlight at all stays forever). Popover-only,
     /// like `power` above it (see `Message::Brightness`).
     brightness: modules::brightness::Brightness,
-    /// One status dot per live Claude Code session, folded by the
-    /// signal-listener worker (plus the phase of their breathing
-    /// animation); starts as `ClaudeCode::default()` (no `StatusChanged`
-    /// signal seen yet → renders nothing — the same "quiet until proven
-    /// otherwise" contract as every module above, just for a hook that
-    /// hasn't fired instead of a service that isn't there). Near the end of
-    /// the right region.
+    /// The live Claude Code sessions, folded by the signal-listener worker;
+    /// starts empty (no `StatusChanged` signal seen yet → nothing on the bar —
+    /// the same "quiet until proven otherwise" contract as every module above,
+    /// just for a hook that hasn't fired instead of a service that isn't
+    /// there).
     claude_code: ClaudeCode,
     /// The same thing again for Antigravity (`agy`) sessions, fed by its own
-    /// `io.nodetwo.Midgard.Antigravity1` worker; starts as `Antigravity::default()`
-    /// (nothing heard from → renders nothing). Deliberately a second field
-    /// rather than a generalized "agents" collection — see
-    /// `modules::antigravity`'s doc comment for the standalone-copy decision.
-    /// Note it takes no constructor argument, unlike `claude_code` above:
-    /// Antigravity has one brand mark, so there is no icon knob to hand it
-    /// (`config::ModuleName::Antigravity` explains the asymmetry).
+    /// `io.nodetwo.Midgard.Antigravity1` worker. A second field rather than one
+    /// collection, so that the two agents' lists can never mix.
     antigravity: Antigravity,
+    /// The AI island that shows both lists: only the phase of the breathing
+    /// animation, one for all the icons.
+    agents: Agents,
     /// The registered StatusNotifierItems the tray worker last reported;
     /// starts as `Tray::default()` (nothing registered → renders nothing).
     /// Unlike every module above it, the worker behind this one may be
@@ -1198,13 +1185,12 @@ struct Panel {
     /// state, which has no notion of a popover). See
     /// `popovers::tray_menu::TrayMenuState`'s doc comment.
     tray_menu: popovers::tray_menu::TrayMenuState,
-    /// State for the Claude Code usage popover's content: whether the
-    /// transcript reads are still in flight, and the per-session results
-    /// once they land. Same shape and reasoning as `tray_menu` above — the
-    /// content module (`popovers::claude_usage`) defines the type, `Panel`
-    /// holds the instance, and it only means anything while that popover
-    /// is open. Reset by every trigger click (see `Panel::
-    /// open_claude_usage`), so a reopened popover always re-reads.
+    /// State for the Claude Code section of the AI island's popover: whether
+    /// the transcript reads are still in flight, and the per-session results
+    /// once they land. Same shape and reasoning as `tray_menu` above, and it
+    /// only means anything while that popover is open. Reset by every trigger
+    /// click (see `Panel::open_agent_usage`), so a reopened popover always
+    /// re-reads. The Antigravity section needs no such state.
     claude_usage: popovers::claude_usage::ClaudeUsageState,
 }
 
@@ -1241,8 +1227,9 @@ impl Panel {
             bluetooth: modules::bluetooth::Bluetooth::default(),
             power: modules::power::Power::default(),
             brightness: modules::brightness::Brightness::default(),
-            claude_code: ClaudeCode::new(config.claude_icon),
+            claude_code: ClaudeCode::default(),
             antigravity: Antigravity::default(),
+            agents: Agents::default(),
             tray: Tray::default(),
             notifications: Notifications::default(),
             windows: HashMap::new(),
@@ -1493,24 +1480,27 @@ impl Panel {
                     Task::none()
                 }
             }
-            // The two modules that *delegate* rather than storing a
-            // snapshot: their `Message` carries both a new session list
-            // and the frames of the dot row's breathing animation, and
-            // folding a tick into an animation epoch is each module's own
-            // business, not the panel's. So the outer variant is unwrapped
-            // and the inner value handed straight to the module (see
-            // `modules::claude::ClaudeCode::update`) — the per-module
-            // refactor's endpoint, and the shape the remaining modules
-            // would take if they ever grew logic of their own.
+            // The two agent listeners *delegate* rather than storing a
+            // snapshot: the outer variant is unwrapped and the inner value
+            // handed straight to the module, which knows what to do with it.
+            // What is left for the panel is the animation they share: when
+            // the last running session settles, its run is over.
             Message::ClaudeCode(message) => {
                 self.claude_code.update(message);
+                self.rest_settled_agents();
                 Task::none()
             }
-            // Antigravity's half of that pair — a standalone module, so a
-            // standalone arm; nothing about `agy` routes through the Claude
-            // Code state (see `modules::antigravity`'s doc comment).
             Message::Antigravity(message) => {
                 self.antigravity.update(message);
+                self.rest_settled_agents();
+                Task::none()
+            }
+            // A tick can still be on its way when the last running session
+            // settles. It must not start a new run.
+            Message::Agents(message) => {
+                if self.agents_running() {
+                    self.agents.update(message);
+                }
                 Task::none()
             }
             // The third delegating arm, and the only one whose module hands
@@ -1748,22 +1738,22 @@ impl Panel {
                 }
                 Task::none()
             }
-            // The claude group's trigger. Routed to its own opener rather
-            // than the generic arm below because opening this popover also
-            // kicks off the transcript-read task — the same "trigger +
-            // fetch in one update" shape `open_tray_menu` established for
-            // right-clicks (this specific pattern must stay above the
-            // catch-all `Message::Popover(message)` arm to be reachable).
-            Message::Popover(popover::Message::Triggered(PopoverKind::ClaudeUsage)) => {
-                self.open_claude_usage()
+            // The AI island's trigger. Routed to its own opener rather than
+            // the generic arm below because opening this popover also kicks
+            // off the transcript-read task — the same "trigger + fetch in one
+            // update" shape `open_tray_menu` established for right-clicks
+            // (this specific pattern must stay above the catch-all
+            // `Message::Popover(message)` arm to be reachable).
+            Message::Popover(popover::Message::Triggered(PopoverKind::AgentUsage)) => {
+                self.open_agent_usage()
             }
-            // The transcript reads answered. Applied only while the usage
+            // The transcript reads answered. Applied only while the agents'
             // popover is still the open one — a read that lands after
             // dismissal (or after a reopen already reset the state) must
             // not resurrect a stale snapshot, the same guard as
             // `TrayMenu::Loaded`'s item-id check above.
             Message::ClaudeUsage(popovers::claude_usage::Message::Loaded(sessions)) => {
-                if self.popovers.is_open(PopoverKind::ClaudeUsage) {
+                if self.popovers.is_open(PopoverKind::AgentUsage) {
                     self.claude_usage.set_loaded(sessions);
                 }
                 Task::none()
@@ -1863,13 +1853,12 @@ impl Panel {
     /// new values. Only three kinds of state were **copied out of** the config
     /// at boot and would otherwise keep the old values:
     ///
-    /// 1. **Config-fed module state** — the mark's glyph/launcher, the
-    ///    window title's knobs, the claude row's brand icon, each handed to
-    ///    the module at construction. The mark is rebuilt outright (it holds
-    ///    nothing but config); the other two get targeted setters so the
-    ///    state their *signals* built up — the title on screen, the session
-    ///    dots — survives the reload instead of blanking until the next
-    ///    event happens to re-announce it.
+    /// 1. **Config-fed module state** — the mark's glyph/launcher and the
+    ///    window title's knobs, each handed to the module at construction.
+    ///    The mark is rebuilt outright (it holds nothing but config); the
+    ///    title gets a targeted setter so the state its *signals* built up
+    ///    survives the reload instead of blanking until the next event
+    ///    happens to re-announce it.
     /// 2. **The panel surface's layer-shell geometry** — anchor, size,
     ///    margins, exclusive zone, all fixed when the surface was created.
     ///    The `#[to_layer_message(multi)]` control variants exist for
@@ -1905,7 +1894,12 @@ impl Panel {
 
         self.mark = Mark::new(new_config.mark.clone(), new_config.launcher.clone());
         self.window_title.set_config(new_config.window_title);
-        self.claude_code.set_icon(new_config.claude_icon);
+
+        // The agents' popover has one section per listed agent, sized for
+        // them when it opened, so a change of who is listed closes it.
+        let agents_changed = AGENTS
+            .iter()
+            .any(|name| self.config.lists(*name) != new_config.lists(*name));
 
         let old_role = initial_role(&self.config);
         let new_role = initial_role(&new_config);
@@ -1913,11 +1907,15 @@ impl Panel {
         let new_geometry = SurfaceGeometry::of(new_role, &new_config, &self.theme);
 
         self.config = new_config;
+        self.rest_settled_agents();
 
         if new_geometry == old_geometry && new_role == old_role {
             // A content-only change (module lists, mark, …): the
             // next render picks it up from the swapped fields, and the
             // surface itself is exactly where it should be.
+            if agents_changed && self.popovers.is_open(PopoverKind::AgentUsage) {
+                return self.open_agent_usage();
+            }
             return Task::none();
         }
 
@@ -2021,7 +2019,12 @@ impl Panel {
                     .unwrap_or_else(Task::none);
 
                 let role = SurfaceRole::Popover(kind);
-                let geometry = SurfaceGeometry::of(role, &self.config, &self.theme);
+                let mut geometry = SurfaceGeometry::of(role, &self.config, &self.theme);
+                // The one popover whose height depends on what it lists (see
+                // `PopoverKind::height`).
+                if kind == PopoverKind::AgentUsage {
+                    geometry.size.1 = self.agent_usage_height().ceil() as u32;
+                }
                 let (id, open) = self.spawn_surface(role, geometry.new_layer_shell_settings());
                 self.popovers.opened(id, kind);
 
@@ -2074,9 +2077,9 @@ impl Panel {
         ])
     }
 
-    /// The claude group's trigger was clicked: toggle the usage popover,
-    /// and — when the click *opened* it — snapshot the session list and
-    /// kick off the transcript reads.
+    /// The AI island was clicked: toggle its popover, and — when the click
+    /// *opened* it — snapshot the Claude Code sessions and kick off the
+    /// transcript reads.
     ///
     /// The toggle itself is the ordinary `PopoverManager` lifecycle
     /// (second click closes, quick settings/tray menus are displaced —
@@ -2085,16 +2088,85 @@ impl Panel {
     /// tray has and a usage readout doesn't. Ordering note: `is_open` is
     /// asked *after* `update_popover` has run, so it reports the toggle's
     /// outcome — open means this click opened it.
-    fn open_claude_usage(&mut self) -> Task<Message> {
-        let toggle = self.update_popover(popover::Message::Triggered(PopoverKind::ClaudeUsage));
-        if self.popovers.is_open(PopoverKind::ClaudeUsage) {
+    fn open_agent_usage(&mut self) -> Task<Message> {
+        let toggle = self.update_popover(popover::Message::Triggered(PopoverKind::AgentUsage));
+        let shows_claude = self.config.lists(config::ModuleName::Claude);
+        if self.popovers.is_open(PopoverKind::AgentUsage) && shows_claude {
             self.claude_usage = popovers::claude_usage::ClaudeUsageState::opening();
             Task::batch([toggle, fetch_claude_usage(self.claude_code.usage_targets())])
         } else {
             // The click closed it: drop the stale numbers so the next open
-            // starts from its loading line rather than flashing them.
+            // starts from its loading line rather than flashing them. (Or
+            // Claude Code is not listed, and there is nothing to read.)
             self.claude_usage = popovers::claude_usage::ClaudeUsageState::default();
             toggle
+        }
+    }
+
+    /// How tall the agents' popover is for what there is to show now.
+    fn agent_usage_height(&self) -> f32 {
+        let claude = (
+            self.claude_code.statuses().count(),
+            self.claude_code.usage(),
+        );
+        let antigravity = (
+            self.antigravity.statuses().count(),
+            self.antigravity.usage(),
+        );
+        popovers::agent_usage::height(
+            &self.theme,
+            self.config
+                .lists(config::ModuleName::Claude)
+                .then_some(claude),
+            self.config
+                .lists(config::ModuleName::Antigravity)
+                .then_some(antigravity),
+        )
+    }
+
+    /// The sessions the AI island shows, in order: Claude Code's, then
+    /// Antigravity's, each in first-seen order. An agent the module lists
+    /// don't name is left out.
+    fn agent_sessions(&self) -> Vec<modules::agents::Session> {
+        let claude_icon = match self.config.claude_icon {
+            config::ClaudeIcon::Anthropic => icons::Icon::Anthropic,
+            config::ClaudeIcon::ClaudeCode => icons::Icon::ClaudeCode,
+        };
+        let mut sessions = Vec::new();
+        for name in AGENTS {
+            if !self.config.lists(name) {
+                continue;
+            }
+            // Teaching note: the two `statuses()` are iterators of two
+            // different types, so a `match` cannot return "either one";
+            // `extend` in each arm accepts both.
+            let session = |icon| move |status| modules::agents::Session { icon, status };
+            if name == config::ModuleName::Claude {
+                sessions.extend(self.claude_code.statuses().map(session(claude_icon)));
+            } else {
+                sessions.extend(
+                    self.antigravity
+                        .statuses()
+                        .map(session(icons::Icon::Antigravity)),
+                );
+            }
+        }
+        sessions
+    }
+
+    /// Whether the AI island shows a session that breathes: the gate of its
+    /// animation timer.
+    fn agents_running(&self) -> bool {
+        self.agent_sessions()
+            .iter()
+            .any(|session| modules::agents::breathes(session.status))
+    }
+
+    /// End the breathing run when nothing on screen runs any more, so the next
+    /// one starts from the dim end.
+    fn rest_settled_agents(&mut self) {
+        if !self.agents_running() {
+            self.agents.rest();
         }
     }
 
@@ -2191,7 +2263,7 @@ impl Panel {
             self.columns.subscription().map(Message::Columns),
             // `Subscription::none()` in every default configuration: this one
             // is the opt-in marquee's animation timer (style guide §6), gated
-            // exactly like `claude_code`'s breath below — it exists only while
+            // exactly like the AI island's breath below — it exists only while
             // `overflow = "marquee"` is configured *and* the title on screen
             // actually overflows. See `WindowTitle::subscription`.
             self.window_title.subscription().map(Message::WindowTitle),
@@ -2226,6 +2298,11 @@ impl Panel {
             // subscriptions and both stay alive — near-identical bodies do not
             // collapse into one.
             self.antigravity.subscription().map(Message::Antigravity),
+            // One animation timer for both agents' sessions, and
+            // `Subscription::none()` while no running session is on screen.
+            self.agents
+                .subscription(self.agents_running())
+                .map(Message::Agents),
             self.tray.subscription().map(Message::Tray),
             // Unconditional, and load-bearingly so: this worker's job while
             // the module is *absent* is waiting for the daemon's bus name to
@@ -2308,23 +2385,17 @@ impl Panel {
                 &self.media,
             ),
             PopoverKind::TrayMenu => popovers::tray_menu::view(&self.theme, &self.tray_menu),
-            PopoverKind::ClaudeUsage => {
-                // The rate-limit snapshot rides in from the module's state
-                // by value (it's `Copy`) — unlike the per-session rows it
-                // needs no click-time fetch, having already arrived by
-                // signal (see `modules::claude`'s schema section).
-                popovers::claude_usage::view(
+            PopoverKind::AgentUsage => {
+                // Everything but `claude_usage` arrived by signal and is read
+                // straight from the two listeners; only the token totals need
+                // the read the click started.
+                let lists = |name| self.config.lists(name);
+                popovers::agent_usage::view(
                     &self.theme,
-                    &self.claude_usage,
-                    self.claude_code.usage(),
+                    lists(config::ModuleName::Claude)
+                        .then(|| (&self.claude_usage, self.claude_code.usage())),
+                    lists(config::ModuleName::Antigravity).then_some(&self.antigravity),
                 )
-            }
-            // No popover-local state at all, unlike `ClaudeUsage` above —
-            // `popovers::antigravity_usage::view` reads `self.antigravity`
-            // directly (see that module's doc comment for why there is no
-            // fetch to stage behind a `Panel` field).
-            PopoverKind::AntigravityUsage => {
-                popovers::antigravity_usage::view(&self.theme, &self.antigravity)
             }
         }
     }
@@ -2366,7 +2437,7 @@ impl Panel {
     /// `modules` is the list `cluster` was actually built from — the
     /// *split* right region since 2026-08-01 (see [`Panel::
     /// right_region_split`]), not `config.right` wholesale, which now also
-    /// contains the standalone claude and tray groups this gate must not
+    /// contains the standalone agents and tray groups this gate must not
     /// count.
     fn status_cluster_trigger<'a>(
         &'a self,
@@ -2392,18 +2463,13 @@ impl Panel {
         .into()
     }
 
-    /// The right region, split into its standalone groups (2026-08-01,
-    /// Jordan: the Claude Code dots are their own island immediately left
-    /// of the tray; extended 2026-08-14 with Antigravity's own group
-    /// immediately right of Claude Code's, and 2026-09-05 with the
-    /// notifications bell at the trailing end): everything in `config.right`
-    /// *except* `claude`, `antigravity`, `tray` and `notifications` forms the
-    /// status cluster (the quick-settings trigger), while those four —
+    /// The right region, split into its standalone groups: everything in the
+    /// right list *except* the agents, `tray` and `notifications` forms the
+    /// status cluster (the quick-settings trigger), while those three —
     /// wherever they appear in the list — each render as their own group, in
-    /// the fixed order (superseding the earlier status-first order):
-    /// **claude, antigravity, tray, status cluster, notifications**. Each
-    /// agent group gets its own trigger (its usage popover) so a click on its
-    /// dots can't mean quick settings; tray icons are already their own
+    /// the fixed order **agents, tray, status cluster, notifications**. The
+    /// agents get their own trigger (their popover) so a click on an icon
+    /// can't mean quick settings; tray icons are already their own
     /// buttons and need no trigger wrapper at all; and the bell needs one for
     /// the same reason the agents do — its click calls `ToggleCentre()` on
     /// the notification daemon, which is emphatically not quick settings.
@@ -2414,117 +2480,57 @@ impl Panel {
     /// the bell directly above the screen corner where `saola-notifications`
     /// anchors its centre — the surface the click opens.
     ///
-    /// Returns `(status modules, claude listed, antigravity listed, tray
-    /// listed, notifications listed)` — the four flags say "the config asked
-    /// for it", and the callers still gate each group on `module_is_present`
-    /// so an absent module costs no gap (ledger) and no pill (islands).
-    fn right_region_split(&self) -> (Vec<config::ModuleName>, bool, bool, bool, bool) {
+    /// `right` is the right-hand list of [`config::PanelConfig::regions`], so
+    /// it names an agent only when the AI island belongs in this region.
+    ///
+    /// Returns `(status modules, agents here, tray listed, notifications
+    /// listed)` — the flags say "the config asked for it", and the callers
+    /// still gate each group on `module_is_present` so an absent module costs
+    /// no gap (ledger) and no pill (islands).
+    fn right_region_split(
+        right: &[config::ModuleName],
+    ) -> (Vec<config::ModuleName>, bool, bool, bool) {
         let mut cluster = Vec::new();
-        let mut claude = false;
-        let mut antigravity = false;
+        let mut agents = false;
         let mut tray = false;
         let mut notifications = false;
-        for name in &self.config.right {
+        for name in right {
             match name {
-                config::ModuleName::Claude => claude = true,
-                config::ModuleName::Antigravity => antigravity = true,
+                name if name.is_agent() => agents = true,
                 config::ModuleName::Tray => tray = true,
                 config::ModuleName::Notifications => notifications = true,
                 other => cluster.push(*other),
             }
         }
-        (cluster, claude, antigravity, tray, notifications)
+        (cluster, agents, tray, notifications)
     }
 
-    /// The ledger bar's claude group: the module's mark-and-dots view
-    /// wrapped in the same `bare`-styled, `panel_pill_clock`-tall hover
-    /// pill as [`Panel::status_cluster_trigger`] — but opening the usage
-    /// popover instead of quick settings. Only built when the module is
-    /// present (the caller's gate), so there is never an invisible
-    /// clickable pill over an empty spot.
-    fn claude_cluster_trigger(&self) -> Element<'_, Message> {
+    /// The AI island's content: the row of session icons inside one button, so
+    /// that a click anywhere on it, padding and gaps included, opens the
+    /// popover with both agents.
+    ///
+    /// The button is `bare`-styled, like [`Panel::status_cluster_trigger`]'s.
+    /// On the ledger bar it is a hover pill `panel_pill_clock` tall. In
+    /// islands style it fills the ink pill `island_pill` draws around it, and
+    /// carries the pill's padding, so the hover tint paints over the ink (see
+    /// `island_view`'s right-arm comment for why that order matters).
+    fn agents_trigger(&self) -> Element<'_, Message> {
         let t = &self.theme;
-        button(
-            container(self.module_view(config::ModuleName::Claude))
-                .height(Fill)
-                .align_y(iced::Center),
-        )
-        .height(t.sizes.panel_pill_clock)
-        .padding([0.0, PADDINGS.pill_button[1]])
-        .style(style::button::bare(t, Chrome::Shell))
-        .on_press(Message::Popover(popover::Message::Triggered(
-            PopoverKind::ClaudeUsage,
-        )))
-        .into()
-    }
-
-    /// The islands claude pill: its own solid-ink island, layered exactly
-    /// like the status island (ink `bar_pill` outside, `bare` trigger
-    /// button inside carrying the content padding, so the hover tint
-    /// paints over the ink — see `island_view`'s right-arm comment for why
-    /// that order matters), opening the usage popover.
-    fn claude_island_pill(&self) -> Element<'_, Message> {
-        let t = &self.theme;
-        let content = container(self.module_view(config::ModuleName::Claude))
-            .height(Fill)
-            .align_y(iced::Center);
-        container(
-            button(content)
-                .padding([0.0, PADDINGS.pill_button[1]])
-                .height(Fill)
-                .style(style::button::bare(t, Chrome::Shell))
-                .on_press(Message::Popover(popover::Message::Triggered(
-                    PopoverKind::ClaudeUsage,
-                ))),
-        )
-        .style(style::container::bar_pill(t, Chrome::Shell))
-        .height(Fill)
-        .into()
-    }
-
-    /// The ledger bar's antigravity group — a copy of [`Panel::
-    /// claude_cluster_trigger`] pointed at the `agy` module, deliberately
-    /// duplicated rather than parameterized (same standalone-copy posture as
-    /// `modules::antigravity` itself). Only built when the module is present
-    /// (the caller's gate), so an absent agy costs no gap and leaves no
-    /// invisible clickable pill.
-    fn antigravity_cluster_trigger(&self) -> Element<'_, Message> {
-        let t = &self.theme;
-        button(
-            container(self.module_view(config::ModuleName::Antigravity))
-                .height(Fill)
-                .align_y(iced::Center),
-        )
-        .height(t.sizes.panel_pill_clock)
-        .padding([0.0, PADDINGS.pill_button[1]])
-        .style(style::button::bare(t, Chrome::Shell))
-        .on_press(Message::Popover(popover::Message::Triggered(
-            PopoverKind::AntigravityUsage,
-        )))
-        .into()
-    }
-
-    /// The islands antigravity pill — a copy of [`Panel::claude_island_pill`]
-    /// for the `agy` module, with the same ink-outside/`bare`-button-inside
-    /// layering (see `island_view`'s right-arm comment for why that order is
-    /// what makes the hover tint visible).
-    fn antigravity_island_pill(&self) -> Element<'_, Message> {
-        let t = &self.theme;
-        let content = container(self.module_view(config::ModuleName::Antigravity))
-            .height(Fill)
-            .align_y(iced::Center);
-        container(
-            button(content)
-                .padding([0.0, PADDINGS.pill_button[1]])
-                .height(Fill)
-                .style(style::button::bare(t, Chrome::Shell))
-                .on_press(Message::Popover(popover::Message::Triggered(
-                    PopoverKind::AntigravityUsage,
-                ))),
-        )
-        .style(style::container::bar_pill(t, Chrome::Shell))
-        .height(Fill)
-        .into()
+        let icons = self
+            .agents
+            .view(t, self.config.ai_style, &self.agent_sessions())
+            .map(Message::Agents);
+        button(container(icons).height(Fill).align_y(iced::Center))
+            .height(match self.config.style {
+                config::PanelStyle::Ledger => iced::Length::Fixed(t.sizes.panel_pill_clock),
+                config::PanelStyle::Islands => Fill,
+            })
+            .padding([0.0, PADDINGS.pill_button[1]])
+            .style(style::button::bare(t, Chrome::Shell))
+            .on_press(Message::Popover(popover::Message::Triggered(
+                PopoverKind::AgentUsage,
+            )))
+            .into()
     }
 
     /// The ledger bar's notifications group: the bell readout in a
@@ -2565,7 +2571,7 @@ impl Panel {
     }
 
     /// The islands notifications pill — the bell's own solid-ink island,
-    /// layered like [`Panel::claude_island_pill`] (ink `bar_pill` outside,
+    /// layered like the status island (ink `bar_pill` outside,
     /// the content inside) with the one difference this module forces: a
     /// `mouse_area` in place of the `bare` button, because the pill has to
     /// answer a right click (see [`Panel::notifications_cluster_trigger`]).
@@ -2631,13 +2637,17 @@ impl Panel {
             config::ModuleName::WindowTitle => self.window_title.view(t).map(Message::WindowTitle),
             config::ModuleName::Mpris => self.media.view(t).map(Message::Media),
             config::ModuleName::Clock => self.clock.view(t, self.config.style).map(Message::Clock),
-            config::ModuleName::NiriColumns => self.columns.view(t).map(Message::Columns),
+            config::ModuleName::NiriColumns => self
+                .columns
+                .view(t, self.config.strip_style)
+                .map(Message::Columns),
             config::ModuleName::Volume => self.volume.view(t).map(Message::Volume),
             config::ModuleName::Network => self.network.view(t).map(Message::Network),
             config::ModuleName::Bluetooth => self.bluetooth.view(t).map(Message::Bluetooth),
             config::ModuleName::Battery => self.battery.view(t).map(Message::Battery),
-            config::ModuleName::Claude => self.claude_code.view(t).map(Message::ClaudeCode),
-            config::ModuleName::Antigravity => self.antigravity.view(t).map(Message::Antigravity),
+            // Two names, one island: `PanelConfig::regions` leaves only the
+            // first of them in the lists, and it stands for both agents.
+            config::ModuleName::Claude | config::ModuleName::Antigravity => self.agents_trigger(),
             config::ModuleName::Tray => self.tray.view(t).map(Message::Tray),
             config::ModuleName::Notifications => {
                 self.notifications.view(t).map(Message::Notifications)
@@ -2669,8 +2679,9 @@ impl Panel {
             config::ModuleName::Network => self.network.is_present(),
             config::ModuleName::Bluetooth => self.bluetooth.is_present(),
             config::ModuleName::Battery => self.battery.is_present(),
-            config::ModuleName::Claude => self.claude_code.is_present(),
-            config::ModuleName::Antigravity => self.antigravity.is_present(),
+            config::ModuleName::Claude | config::ModuleName::Antigravity => {
+                !self.agent_sessions().is_empty()
+            }
             config::ModuleName::Tray => self.tray.is_present(),
             config::ModuleName::Notifications => self.notifications.is_present(),
         }
@@ -2722,29 +2733,27 @@ impl Panel {
     fn bar_view(&self) -> Element<'_, Message> {
         let t = &self.theme;
 
-        // The right side's five groups (see `right_region_split`), in the
-        // fixed order claude, antigravity, tray, status cluster,
-        // notifications — the three agent/tray groups sit to the *left* of
-        // the status cluster (Jordan, 2026-08-01, extended 2026-08-14) and
-        // the bell to its *right* (2026-09-05, the style guide's own
+        let [left, center, right_modules] = self.config.regions();
+
+        // The right side's four groups (see `right_region_split`), in the
+        // fixed order agents, tray, status cluster, notifications — the
+        // agents and the tray sit to the *left* of the status cluster and
+        // the bell to its *right* (the style guide's own
         // TOML order), so the quick-settings trigger keeps the middle
         // and the bell takes the trailing end above the centre's anchor.
         // Every standalone group is gated on presence, so an absent one costs
-        // neither space nor a gap — a machine with no `agy` sessions and no
+        // neither space nor a gap — a machine with no agent sessions and no
         // notification daemon looks exactly like it did before either module
         // existed. `bar_element_gap` between groups, the same element-scale
         // gap the left and centre regions use; the *cluster's* internal gap
         // stays the wider `bar_cluster_gap`.
-        let (status_modules, claude_listed, antigravity_listed, tray_listed, notifications_listed) =
-            self.right_region_split();
+        let (status_modules, agents_here, tray_listed, notifications_listed) =
+            Self::right_region_split(&right_modules);
         let mut right = row![]
             .spacing(t.sizes.bar_element_gap)
             .align_y(iced::Center);
-        if claude_listed && self.claude_code.is_present() {
-            right = right.push(self.claude_cluster_trigger());
-        }
-        if antigravity_listed && self.antigravity.is_present() {
-            right = right.push(self.antigravity_cluster_trigger());
+        if agents_here && self.module_is_present(config::ModuleName::Claude) {
+            right = right.push(self.agents_trigger());
         }
         if tray_listed && self.tray.is_present() {
             right = right.push(
@@ -2789,16 +2798,16 @@ impl Panel {
         // the status readouts).
         container(
             row![
-                self.region(&self.config.left)
+                self.region(&left)
                     .spacing(t.sizes.bar_element_gap)
                     .align_y(iced::Center),
                 Space::new().width(Fill),
-                self.region(&self.config.center)
+                self.region(&center)
                     .spacing(t.sizes.bar_element_gap)
                     .align_y(iced::Center),
                 Space::new().width(Fill),
-                // The split right side built above: the claude, antigravity
-                // and tray groups, then the status cluster (the
+                // The split right side built above: the agents and
+                // the tray, then the status cluster (the
                 // quick-settings trigger — the whole cluster is the hit
                 // target, per spec §7's "status" unit) at the trailing end.
                 right,
@@ -2817,9 +2826,9 @@ impl Panel {
         // larger inset read as dead space outside the mark's hit area).
         // `config.height(t)` rather than the `panel_bar` token so the inset
         // tracks the real geometry when `config.toml` sets a custom `height`
-        // (the two agree at the default). This is *not* `config.margin`:
-        // that knob is the surface's inset from the screen edge (`main`),
-        // not padding inside the bar.
+        // (the two agree at the default). This is *not* `config.padding`:
+        // those settings are the space around the surface (`main`), not
+        // padding inside the bar.
         .padding([
             0.0,
             (self.config.height(t) - t.sizes.panel_pill_clock) / 2.0,
@@ -2898,8 +2907,8 @@ impl Panel {
     /// ivory pill in ledger style (concept 4b, where it is the bar's only
     /// one) and bare ivory text in islands style (listing 2a — a pill inside
     /// the island's ink would be a surface nested in a surface, and in
-    /// this centre island the sole solid ivory element is the niri-columns
-    /// strip's focused dash). `modules::mark`'s launcher button is a
+    /// this centre island the sole solid ivory element is the focused
+    /// part of the niri-columns braid). `modules::mark`'s launcher button is a
     /// clock-sized hover hit area on the ledger bar but a `Fill`-sized
     /// button on islands, stretching to the square target `island_pill` pins
     /// around it (see `Mark::view`'s doc comment). `Panel::module_view`
@@ -2929,13 +2938,14 @@ impl Panel {
         // the same three lists the ledger bar's three regions render, in the
         // same order. There is deliberately no second copy of the default
         // grouping here: `mark; mpris` / `clock; niri-columns` /
-        // `volume; network; battery; claude` are `PanelConfig::default`'s
+        // `volume; network; battery; claude; …` are `PanelConfig::default`'s
         // lists (Stage 14) and a user's `config.toml` moves modules between
         // islands exactly as it moves them between ledger regions.
+        let [left, center, right] = self.config.regions();
         let (modules, align) = match kind {
-            IslandKind::Left => (&self.config.left, Horizontal::Left),
-            IslandKind::Centre => (&self.config.center, Horizontal::Center),
-            IslandKind::Right => (&self.config.right, Horizontal::Right),
+            IslandKind::Left => (left, Horizontal::Left),
+            IslandKind::Centre => (center, Horizontal::Center),
+            IslandKind::Right => (right, Horizontal::Right),
         };
 
         // Only modules that would draw something get a pill. This replaces
@@ -2971,16 +2981,12 @@ impl Panel {
                     .align_y(iced::Center)
                     .into()
             }
-            // The right side's island *row* (2026-08-01, the same split as
-            // the ledger's — see `right_region_split`): the claude pill
-            // (its own island, its own trigger — the usage popover), the
-            // antigravity pill beside it (2026-08-14, same shape), then
-            // the tray's pill, then the shared status pill (the
-            // quick-settings trigger), and finally the notifications bell's
-            // own pill (2026-09-05) — same order as the ledger, three
-            // standalone islands left of the status island and one right of
-            // it. `island_gap` apart like the left cluster's per-module
-            // pills.
+            // The right side's island *row* (the same split as the ledger's —
+            // see `right_region_split`): the AI island (its own trigger — the
+            // agents' popover), then the tray's pill, then the shared status
+            // pill (the quick-settings trigger), and finally the notifications
+            // bell's own pill — same order as the ledger. `island_gap` apart
+            // like the left cluster's per-module pills.
             //
             // The status pill keeps the ledger's `bar_cluster_gap`
             // internally — deliberately shared, because this is the one
@@ -3005,23 +3011,14 @@ impl Panel {
             // own buttons (volume, tray) inside this one is safe for the
             // reason `status_cluster_trigger`'s teaching note gives —
             // children update first, and a captured event stops here.
-            // `claude_island_pill` and `antigravity_island_pill` copy this
-            // exact layering.
+            // The AI island copies this exact layering.
             IslandKind::Right => {
-                let (
-                    status_modules,
-                    claude_listed,
-                    antigravity_listed,
-                    tray_listed,
-                    notifications_listed,
-                ) = self.right_region_split();
+                let (status_modules, agents_here, tray_listed, notifications_listed) =
+                    Self::right_region_split(&modules);
                 let mut pills: Vec<Element<'_, Message>> = Vec::new();
 
-                if claude_listed && self.claude_code.is_present() {
-                    pills.push(self.claude_island_pill());
-                }
-                if antigravity_listed && self.antigravity.is_present() {
-                    pills.push(self.antigravity_island_pill());
+                if agents_here && self.module_is_present(config::ModuleName::Claude) {
+                    pills.push(self.island_pill(config::ModuleName::Claude));
                 }
                 if tray_listed && self.tray.is_present() {
                     pills.push(self.island_pill(config::ModuleName::Tray));
@@ -3071,9 +3068,8 @@ impl Panel {
         // background is transparent — see `Panel::style`), and pushes the
         // cluster to the margin the island belongs at. The margin itself is
         // the layer-shell surface's, not padding here (see
-        // `SurfaceGeometry::of`), so the cluster lands
-        // `panel_margin_ledger` from the screen edge (the islands share the
-        // ledger's insets).
+        // `SurfaceGeometry::of`), so the cluster lands `padding-left` or
+        // `padding-right` from the screen edge, like the ledger bar.
         container(cluster)
             .width(Fill)
             .height(Fill)
@@ -3113,6 +3109,9 @@ impl Panel {
                 .width(t.sizes.panel_pill)
                 .align_x(Horizontal::Center)
                 .into(),
+            // The AI island's button fills its pill and brings the padding
+            // with it, so the whole pill takes the click (`agents_trigger`).
+            config::ModuleName::Claude | config::ModuleName::Antigravity => pill.into(),
             // Media used to special-case here too (a `Fill`-height `bare`
             // button carrying its own content padding, like the mark) —
             // retired 2026-08-01 along with its per-style pill/button split:
@@ -3123,6 +3122,10 @@ impl Panel {
         }
     }
 }
+
+/// The agents, in the order the AI island and its popover show them.
+const AGENTS: [config::ModuleName; 2] =
+    [config::ModuleName::Claude, config::ModuleName::Antigravity];
 
 /// Read a tray item's whole menu (from its root) — the initial fetch
 /// `Panel::open_tray_menu` kicks off on every right-click that doesn't
@@ -3155,7 +3158,7 @@ fn fetch_tray_submenu(item_id: String, node_id: i32) -> Task<Message> {
 }
 
 /// Read every session's transcript usage — the one-shot task
-/// `Panel::open_claude_usage` issues on the trigger click. Free function
+/// `Panel::open_agent_usage` issues on the trigger click. Free function
 /// for the same reason as [`fetch_tray_menu`]: it needs nothing of `Panel`
 /// beyond the owned snapshot it is handed, which is what lets the returned
 /// `Task` be `'static`.
@@ -3672,6 +3675,139 @@ mod tests {
         assert_eq!(settings.keyboard_interactivity, KeyboardInteractivity::None);
     }
 
+    // ---- Padding around the panel ----------------------------------------
+
+    /// Four different values, so that no two sides can be swapped without a
+    /// test noticing.
+    fn padded(style: config::PanelStyle, edge: config::Edge) -> config::PanelConfig {
+        config::PanelConfig {
+            style,
+            edge,
+            padding_top: Some(3.0),
+            padding_right: Some(5.0),
+            padding_bottom: Some(11.0),
+            padding_left: Some(13.0),
+            ..config::PanelConfig::default()
+        }
+    }
+
+    const STYLES: [(config::PanelStyle, SurfaceRole); 2] = [
+        (config::PanelStyle::Ledger, SurfaceRole::Bar),
+        (config::PanelStyle::Islands, SurfaceRole::Islands),
+    ];
+
+    /// `padding-top` is the physical top on either edge. The margin on the
+    /// anchored edge is the screen-side padding, the side margins are their
+    /// own settings, and the margin on the window side stays 0.
+    #[test]
+    fn padding_sets_each_margin_at_both_edges_and_in_both_styles() {
+        let theme = Theme::default();
+        for (style, role) in STYLES {
+            let top = SurfaceGeometry::of(role, &padded(style, config::Edge::Top), &theme);
+            assert_eq!(top.margin, (3, 5, 0, 13), "{style:?}");
+            let bottom = SurfaceGeometry::of(role, &padded(style, config::Edge::Bottom), &theme);
+            assert_eq!(bottom.margin, (0, 5, 11, 13), "{style:?}");
+        }
+    }
+
+    /// The reserved strip (the zone we pass plus the anchored-edge margin
+    /// the compositor adds) is the height plus both vertical paddings.
+    #[test]
+    fn the_reserved_space_is_the_height_plus_both_vertical_paddings() {
+        let theme = Theme::default();
+        for (style, role) in STYLES {
+            let height = match role {
+                SurfaceRole::Bar => theme.sizes.panel_bar as i32,
+                _ => theme.sizes.panel_pill as i32,
+            };
+            // The zone we pass holds the window-side padding.
+            let top = SurfaceGeometry::of(role, &padded(style, config::Edge::Top), &theme);
+            assert_eq!(top.exclusive_zone, height + 11, "{style:?}");
+            assert_eq!(top.exclusive_zone + top.margin.0, height + 14);
+            let bottom = SurfaceGeometry::of(role, &padded(style, config::Edge::Bottom), &theme);
+            assert_eq!(bottom.exclusive_zone, height + 3, "{style:?}");
+            assert_eq!(bottom.exclusive_zone + bottom.margin.2, height + 14);
+        }
+    }
+
+    /// With a padding of your own the popover sits on the reserved strip,
+    /// so the gap to the bar is the window-side padding, and its right edge
+    /// lines up with the bar's.
+    #[test]
+    fn a_popover_follows_the_padding_at_both_edges_and_in_both_styles() {
+        let theme = Theme::default();
+        let role = SurfaceRole::Popover(PopoverKind::QuickSettings);
+        for (style, _) in STYLES {
+            let top = SurfaceGeometry::of(role, &padded(style, config::Edge::Top), &theme);
+            assert_eq!(top.margin, (0, 5, 0, 0), "{style:?}");
+            let bottom = SurfaceGeometry::of(role, &padded(style, config::Edge::Bottom), &theme);
+            assert_eq!(bottom.margin, (0, 5, 0, 0), "{style:?}");
+        }
+    }
+
+    /// A window-side padding of 0 puts the popover against the bar, even
+    /// though the strip then ends above `popover_top`.
+    #[test]
+    fn a_zero_window_side_padding_leaves_no_gap_under_the_popover() {
+        let theme = Theme::default();
+        let role = SurfaceRole::Popover(PopoverKind::QuickSettings);
+        for (edge, padding_top, padding_bottom) in [
+            (config::Edge::Top, None, Some(0.0)),
+            (config::Edge::Bottom, Some(0.0), None),
+            (config::Edge::Top, Some(0.0), Some(0.0)),
+        ] {
+            let config = config::PanelConfig {
+                edge,
+                padding_top,
+                padding_bottom,
+                ..config::PanelConfig::default()
+            };
+            let popover = SurfaceGeometry::of(role, &config, &theme);
+            assert_eq!((popover.margin.0, popover.margin.2), (0, 0), "{edge:?}");
+        }
+    }
+
+    /// Without vertical padding settings a popover keeps the place it had:
+    /// `popover_top` from the screen edge when a short bar leaves room.
+    #[test]
+    fn a_short_panel_without_padding_settings_keeps_the_popover_at_popover_top() {
+        let theme = Theme::default();
+        let config = config::PanelConfig {
+            height: Some(20.0),
+            padding_left: Some(0.0),
+            ..config::PanelConfig::default()
+        };
+        let popover = SurfaceGeometry::of(
+            SurfaceRole::Popover(PopoverKind::QuickSettings),
+            &config,
+            &theme,
+        );
+        let strip = 20 + 2 * theme.sizes.panel_margin_ledger_top as i32;
+        assert_eq!(popover.margin.0, theme.sizes.popover_top as i32 - strip);
+    }
+
+    /// A save that changes only one padding reaches the live surface: it is
+    /// sent new margins and a new exclusive zone.
+    #[test]
+    fn a_reload_that_changes_only_a_padding_updates_the_surface() {
+        for config in [
+            config::PanelConfig {
+                padding_bottom: Some(4.0),
+                ..config::PanelConfig::default()
+            },
+            config::PanelConfig {
+                padding_left: Some(4.0),
+                ..config::PanelConfig::default()
+            },
+        ] {
+            let mut panel = test_panel();
+            let _ = panel.update(Message::SurfaceOpened(window::Id::unique()));
+            let task = reload(&mut panel, config);
+            // Anchor, size, margin and exclusive zone.
+            assert!(task.units() >= 4);
+        }
+    }
+
     // ---- Stage 16: popover infrastructure -------------------------------
 
     /// The popover placement, as arithmetic: `sizes.popover_width` wide,
@@ -3711,7 +3847,7 @@ mod tests {
                 geometry.margin.0,
                 (theme.sizes.popover_top as i32 - strip).max(0)
             );
-            assert_eq!(geometry.margin.1, config.margin(&theme) as i32);
+            assert_eq!(geometry.margin.1, config.padding(&theme).right as i32);
             assert_eq!(geometry.margin.2, 0);
             assert_eq!(
                 geometry.exclusive_zone, 0,
@@ -3975,7 +4111,7 @@ mod tests {
         }
     }
 
-    // ---- The Claude Code usage popover ----------------------------------
+    // ---- The agents' popover ---------------------------------------------
 
     /// One loaded row, transcript-less — enough shape for the apply/discard
     /// tests below.
@@ -3990,19 +4126,19 @@ mod tests {
         }]
     }
 
-    /// The claude group's trigger opens exactly one popover surface, in the
-    /// `ClaudeUsage` role — and a second click closes it, same lifecycle as
+    /// The AI island's trigger opens exactly one popover surface, in the
+    /// `AgentUsage` role — and a second click closes it, same lifecycle as
     /// every other trigger.
     #[test]
-    fn the_claude_trigger_toggles_a_usage_popover_surface() {
+    fn the_agents_trigger_toggles_one_popover_surface() {
         let mut panel = test_panel();
-        let trigger = || Message::Popover(popover::Message::Triggered(PopoverKind::ClaudeUsage));
+        let trigger = || Message::Popover(popover::Message::Triggered(PopoverKind::AgentUsage));
 
         let _ = panel.update(trigger());
         assert_eq!(panel.windows.len(), 1);
         assert_eq!(
             panel.windows.values().next(),
-            Some(&SurfaceRole::Popover(PopoverKind::ClaudeUsage))
+            Some(&SurfaceRole::Popover(PopoverKind::AgentUsage))
         );
 
         let _ = panel.update(trigger());
@@ -4015,7 +4151,7 @@ mod tests {
     #[test]
     fn a_usage_read_applies_only_while_the_popover_is_open() {
         let mut panel = test_panel();
-        let trigger = || Message::Popover(popover::Message::Triggered(PopoverKind::ClaudeUsage));
+        let trigger = || Message::Popover(popover::Message::Triggered(PopoverKind::AgentUsage));
 
         let _ = panel.update(trigger());
         let _ = panel.update(Message::ClaudeUsage(
@@ -4040,13 +4176,13 @@ mod tests {
         )));
 
         let _ = panel.update(Message::Popover(popover::Message::Triggered(
-            PopoverKind::ClaudeUsage,
+            PopoverKind::AgentUsage,
         )));
 
         assert_eq!(panel.windows.len(), 1);
         assert_eq!(
             panel.windows.values().next(),
-            Some(&SurfaceRole::Popover(PopoverKind::ClaudeUsage))
+            Some(&SurfaceRole::Popover(PopoverKind::AgentUsage))
         );
     }
 
@@ -4058,137 +4194,447 @@ mod tests {
         let id = window::Id::unique();
         panel
             .windows
-            .insert(id, SurfaceRole::Popover(PopoverKind::ClaudeUsage));
+            .insert(id, SurfaceRole::Popover(PopoverKind::AgentUsage));
         let _: Element<'_, Message> = panel.view(id);
     }
 
-    // ---- The Antigravity usage popover -----------------------------------
-
-    /// The antigravity group's trigger opens exactly one popover surface, in
-    /// the `AntigravityUsage` role — and a second click closes it. Unlike
-    /// `ClaudeUsage`'s equivalent test above, this trigger has no special
-    /// `Message::Popover` arm of its own (see `popover::PopoverKind::
-    /// AntigravityUsage`'s doc comment): it falls straight through to the
-    /// generic `Message::Popover(message) => self.update_popover(message)`
-    /// arm, so this test is also proof that the generic arm alone is enough
-    /// — no `open_antigravity_usage` opener was needed.
+    /// The surface is made for the sessions there are: one more session, one
+    /// more row; and an agent that is not listed takes no room.
     #[test]
-    fn the_antigravity_trigger_toggles_a_usage_popover_surface() {
-        let mut panel = test_panel();
-        let trigger =
-            || Message::Popover(popover::Message::Triggered(PopoverKind::AntigravityUsage));
+    fn the_agents_popover_is_as_tall_as_its_rows() {
+        use midgard::style::container::SessionStatus::Done;
+        let row = Theme::default().sizes.list_row;
+        let one = agent_panel(config::PanelConfig::default(), &[Done], &[Done]);
+        let two = agent_panel(config::PanelConfig::default(), &[Done], &[Done, Done]);
+        assert_eq!(two.agent_usage_height(), one.agent_usage_height() + row);
 
-        let _ = panel.update(trigger());
-        assert_eq!(panel.windows.len(), 1);
+        let claude_only = agent_panel(listing(&[config::ModuleName::Claude]), &[Done], &[Done]);
+        assert!(claude_only.agent_usage_height() < one.agent_usage_height());
+    }
+
+    /// The popover asks the config who is listed.
+    #[test]
+    fn the_agents_popover_leaves_out_an_agent_that_is_not_listed() {
+        use config::ModuleName::{Antigravity, Claude};
+        use midgard::style::container::SessionStatus::Done;
+        for (listed, shown, left_out) in [
+            (Claude, "Claude Code", "Antigravity"),
+            (Antigravity, "Antigravity", "Claude Code"),
+        ] {
+            let panel = agent_panel(listing(&[listed]), &[Done], &[Done]);
+            let mut ui = iced_test::simulator(panel.popover_view(PopoverKind::AgentUsage));
+            assert!(ui.find(shown).is_ok());
+            assert!(ui.find(left_out).is_err());
+        }
+    }
+
+    // ---- The AI island ---------------------------------------------------
+
+    /// A panel that has heard of these sessions.
+    fn agent_panel(
+        config: config::PanelConfig,
+        claude: &[midgard::style::container::SessionStatus],
+        antigravity: &[midgard::style::container::SessionStatus],
+    ) -> Panel {
+        let mut panel = panel_with(config);
+        hear(&mut panel, claude, antigravity);
+        panel
+    }
+
+    /// Both listeners report a new list of sessions.
+    fn hear(
+        panel: &mut Panel,
+        claude: &[midgard::style::container::SessionStatus],
+        antigravity: &[midgard::style::container::SessionStatus],
+    ) {
+        let mut sessions = modules::claude::Sessions::default();
+        for (number, status) in claude.iter().enumerate() {
+            sessions.seed(&format!("claude-{number}"), *status);
+        }
+        let _ = panel.update(Message::ClaudeCode(modules::claude::Message::Updated(
+            sessions,
+        )));
+        let mut sessions = modules::antigravity::Sessions::default();
+        for (number, status) in antigravity.iter().enumerate() {
+            sessions.seed(&format!("agy-{number}"), *status, None);
+        }
+        let _ = panel.update(Message::Antigravity(
+            modules::antigravity::Message::Updated(sessions),
+        ));
+    }
+
+    /// A config with this right-hand list.
+    fn listing(right: &[config::ModuleName]) -> config::PanelConfig {
+        config::PanelConfig {
+            right: right.to_vec(),
+            ..config::PanelConfig::default()
+        }
+    }
+
+    fn shown(panel: &Panel) -> Vec<(icons::Icon, midgard::style::container::SessionStatus)> {
+        panel
+            .agent_sessions()
+            .iter()
+            .map(|session| (session.icon, session.status))
+            .collect()
+    }
+
+    /// Whatever order the lists name the agents in.
+    #[test]
+    fn claude_code_sessions_come_first_then_antigravity_in_first_seen_order() {
+        use config::ModuleName::{Antigravity, Claude};
+        use icons::Icon;
+        use midgard::style::container::SessionStatus::{Attention, Done, Idle, Working};
+        for right in [[Claude, Antigravity], [Antigravity, Claude]] {
+            let panel = agent_panel(listing(&right), &[Working, Done], &[Idle, Attention]);
+            assert_eq!(
+                shown(&panel),
+                [
+                    (Icon::Anthropic, Working),
+                    (Icon::Anthropic, Done),
+                    (Icon::Antigravity, Idle),
+                    (Icon::Antigravity, Attention),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn the_module_lists_choose_which_agents_appear() {
+        use config::ModuleName::{Antigravity, Battery, Claude};
+        use icons::Icon;
+        use midgard::style::container::SessionStatus::{Done, Idle};
+        for (right, expected) in [
+            (vec![Claude], vec![(Icon::Anthropic, Done)]),
+            (vec![Antigravity], vec![(Icon::Antigravity, Idle)]),
+            (vec![Battery], vec![]),
+        ] {
+            let panel = agent_panel(listing(&right), &[Done], &[Idle]);
+            assert_eq!(shown(&panel), expected, "{right:?}");
+            assert_eq!(panel.module_is_present(Claude), !expected.is_empty());
+        }
+    }
+
+    #[test]
+    fn claude_icon_still_chooses_the_claude_code_icon() {
+        use midgard::style::container::SessionStatus::Done;
+        let config = config::PanelConfig {
+            claude_icon: config::ClaudeIcon::ClaudeCode,
+            ..config::PanelConfig::default()
+        };
+        let panel = agent_panel(config, &[Done], &[Done]);
         assert_eq!(
-            panel.windows.values().next(),
-            Some(&SurfaceRole::Popover(PopoverKind::AntigravityUsage))
+            shown(&panel),
+            [
+                (icons::Icon::ClaudeCode, Done),
+                (icons::Icon::Antigravity, Done)
+            ]
+        );
+    }
+
+    /// Click a panel surface every two pixels along its middle, and count the
+    /// clicks that ask for the agents' popover. Twice that is how wide the AI
+    /// island is on screen, however many of them there are.
+    fn agents_click_width(panel: &Panel) -> f32 {
+        let size = iced::Size::new(1600.0, 40.0);
+        let element = match panel.config.style {
+            config::PanelStyle::Ledger => panel.bar_view(),
+            config::PanelStyle::Islands => panel.islands_view(),
+        };
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, element);
+        for step in 0..800 {
+            ui.point_at(iced::Point::new(step as f32 * 2.0 + 1.0, 20.0));
+            ui.simulate(iced_test::simulator::click());
+        }
+        let clicks = ui
+            .into_messages()
+            .filter(|message| {
+                matches!(
+                    message,
+                    Message::Popover(popover::Message::Triggered(PopoverKind::AgentUsage))
+                )
+            })
+            .count();
+        clicks as f32 * 2.0
+    }
+
+    /// One island, and all of it takes the click: the icons, the gaps between
+    /// them and the padding at both ends. However the names are spread over
+    /// the lists, and in both styles, there is exactly one.
+    #[test]
+    fn one_island_takes_the_click_over_its_whole_width() {
+        use config::ModuleName::{Antigravity, Battery, Claude, Clock, Mark};
+        use midgard::style::container::SessionStatus::{Done, Idle, Working};
+        let sizes = Theme::default().sizes;
+        let width = 3.0 * sizes.icon_bar + 2.0 * sizes.island_gap + 2.0 * PADDINGS.pill_button[1];
+
+        for style in [config::PanelStyle::Ledger, config::PanelStyle::Islands] {
+            for (left, center, right) in [
+                (vec![Mark], vec![Clock], vec![Claude, Antigravity, Battery]),
+                (vec![Mark, Antigravity], vec![Clock], vec![Claude]),
+                (vec![Mark], vec![Claude, Clock, Antigravity], vec![Battery]),
+            ] {
+                let config = config::PanelConfig {
+                    style,
+                    left,
+                    center,
+                    right,
+                    ..config::PanelConfig::default()
+                };
+                let panel = agent_panel(config, &[Working, Done], &[Idle]);
+                let clicked = agents_click_width(&panel);
+                assert!(
+                    (clicked - width).abs() <= 2.0,
+                    "{style:?} {:?}: {clicked} wide, not {width}",
+                    panel.config.regions(),
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn there_is_no_island_without_sessions() {
+        for style in [config::PanelStyle::Ledger, config::PanelStyle::Islands] {
+            let panel = panel_with(config::PanelConfig {
+                style,
+                ..config::PanelConfig::default()
+            });
+            assert_eq!(agents_click_width(&panel), 0.0);
+        }
+    }
+
+    /// How many subscriptions the panel holds. The workers never change, so
+    /// a difference between two panels is the animation timer.
+    fn subscriptions(panel: &Panel) -> usize {
+        iced::advanced::subscription::into_recipes(panel.subscription()).len()
+    }
+
+    #[test]
+    fn one_animation_timer_runs_only_while_a_running_session_is_on_screen() {
+        use config::ModuleName::{Antigravity, Claude};
+        use midgard::style::container::SessionStatus::{Attention, Done, Idle, Subagents, Working};
+        let quiet = subscriptions(&test_panel());
+        let both = || listing(&[Claude, Antigravity]);
+        for (config, claude, antigravity, timers) in [
+            (both(), vec![Attention, Done], vec![Idle], 0),
+            (both(), vec![Working], vec![], 1),
+            (both(), vec![Done], vec![Subagents], 1),
+            (both(), vec![Working, Subagents], vec![Working], 1),
+            // Running, but not in the lists, so not on screen.
+            (listing(&[Claude]), vec![Done], vec![Working], 0),
+        ] {
+            let panel = agent_panel(config, &claude, &antigravity);
+            assert_eq!(
+                subscriptions(&panel),
+                quiet + timers,
+                "{claude:?} {antigravity:?}"
+            );
+        }
+    }
+
+    /// The phase of the breath goes back to the start when the last running
+    /// session settles, and a tick that was still on its way changes nothing.
+    #[test]
+    fn the_breath_rests_when_the_last_running_session_settles() {
+        use midgard::style::container::SessionStatus::{Done, Working};
+        let tick = |panel: &mut Panel, now| {
+            let _ = panel.update(Message::Agents(modules::agents::Message::Tick(now)));
+        };
+        let start = iced::time::Instant::now();
+        let later = start + std::time::Duration::from_millis(700);
+
+        let mut panel = agent_panel(config::PanelConfig::default(), &[Working], &[Working]);
+        tick(&mut panel, start);
+        tick(&mut panel, later);
+        let mid_breath = panel.agents.clone();
+        assert_ne!(mid_breath, Agents::default());
+
+        hear(&mut panel, &[Done], &[Working]);
+        assert_eq!(panel.agents, mid_breath, "one session still runs");
+        hear(&mut panel, &[Done], &[Done]);
+        assert_eq!(panel.agents, Agents::default());
+        tick(&mut panel, later);
+        assert_eq!(panel.agents, Agents::default());
+    }
+
+    /// Saving a new `ai-style` changes the look at once and nothing else: the
+    /// sessions stay, and so does an open popover.
+    #[test]
+    fn a_saved_ai_style_applies_to_the_running_island() {
+        use midgard::style::container::SessionStatus::Working;
+        let mut panel = agent_panel(config::PanelConfig::default(), &[Working], &[Working]);
+        let _ = panel.update(Message::Popover(popover::Message::Triggered(
+            PopoverKind::AgentUsage,
+        )));
+        let sessions = shown(&panel);
+        let tint = agents_click_width(&panel);
+
+        let _ = reload(
+            &mut panel,
+            config::PanelConfig {
+                ai_style: config::AiStyle::Tile,
+                ..config::PanelConfig::default()
+            },
         );
 
-        let _ = panel.update(trigger());
+        // Two tiles take more room than two bare icons.
+        assert!(agents_click_width(&panel) > tint);
+        assert_eq!(shown(&panel), sessions);
+        assert!(panel.popovers.is_open(PopoverKind::AgentUsage));
+    }
+
+    /// Saving a new `strip-style` redraws the strip at once, in both styles.
+    #[test]
+    fn a_saved_strip_style_applies_to_the_running_strip() {
+        for config in [config::PanelConfig::default(), islands_config()] {
+            let mut panel = panel_with(config.clone());
+            let _ = panel.update(Message::Columns(modules::columns::Message::Updated(
+                Columns::showing(7, 3),
+            )));
+            let drawn = |panel: &Panel| {
+                let strip = panel.module_view(config::ModuleName::NiriColumns);
+                testing::pixels(iced::Size::new(200.0, 16.0), strip)
+            };
+            let knotwork = drawn(&panel);
+
+            let _ = reload(
+                &mut panel,
+                config::PanelConfig {
+                    strip_style: config::StripStyle::Twist,
+                    ..config
+                },
+            );
+            assert!(drawn(&panel) != knotwork);
+        }
+    }
+
+    /// The longest strip, beside an ordinary title cut at the default 50
+    /// characters and an AI island with six sessions, on a screen as wide as a
+    /// 2560 pixel one at scale 1.5: every island still stands on its own, with
+    /// at least the usual gap to the next one. The status icons, the tray and
+    /// the bell are not there, because their services are not in a test.
+    #[test]
+    fn the_longest_strip_stays_clear_of_the_other_islands() {
+        use midgard::convert::ColorExt;
+        use midgard::style::container::SessionStatus::Done;
+        for strip_style in [
+            config::StripStyle::Knotwork,
+            config::StripStyle::Twist,
+            config::StripStyle::Beard,
+        ] {
+            let mut panel = agent_panel(
+                config::PanelConfig {
+                    strip_style,
+                    ..islands_config()
+                },
+                &[Done; 3],
+                &[Done; 3],
+            );
+            panel.columns = Columns::showing(40, 20);
+            panel
+                .window_title
+                .update(modules::window_title::Message::Updated(Some(
+                    "a window title of an ordinary kind that goes on and on".to_owned(),
+                )));
+
+            let sizes = &panel.theme.sizes;
+            let screen = 1706.0;
+            let width = screen - 2.0 * sizes.panel_margin_ledger;
+            let size = iced::Size::new(width, sizes.panel_pill);
+            let pixels = testing::pixels(size, panel.islands_view());
+
+            // Along a line just under the top edge, above everything inside
+            // the islands, there is only their ground and what is between.
+            let ground = panel.theme.ground(Chrome::Shell).surface.base;
+            let [r, g, b, _] = ground.into_iced().into_rgba8();
+            let island = [r, g, b].map(f32::from);
+            let nothing = testing::pixels::<()>(iced::Size::new(1.0, 1.0), Space::new());
+            let backdrop = [nothing[0], nothing[1], nothing[2]].map(f32::from);
+            let apart = |a: [f32; 3], b: [f32; 3]| -> f32 {
+                a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum()
+            };
+            // How much of a pixel is not island, from 0 to 1. An edge that
+            // falls inside a pixel is drawn as a blend by the software
+            // renderer, which CI uses, so such a pixel counts for its share.
+            let open = |pixel: &[u8; 4]| {
+                let color = [pixel[0], pixel[1], pixel[2]].map(f32::from);
+                apart(color, island) / apart(backdrop, island)
+            };
+            let per_row = (width * 2.0) as usize;
+            let row = &pixels.as_chunks::<4>().0[per_row * 4..per_row * 5];
+            // Each stretch with no whole island pixel in it, in logical
+            // pixels. The first and last island reach the ends of the row.
+            let gaps: Vec<f32> = row
+                .split(|pixel| open(pixel) == 0.0)
+                .filter(|gap| !gap.is_empty())
+                .map(|gap| gap.iter().map(open).sum::<f32>() / 2.0)
+                .collect();
+            // Between the mark, the title, the clock, the strip and the
+            // sessions. The margin is for colors rounded to whole numbers.
+            assert_eq!(gaps.len(), 4, "{strip_style:?}: {gaps:?}");
+            for gap in &gaps {
+                assert!(*gap >= sizes.island_gap - 0.02, "{strip_style:?}: {gaps:?}");
+            }
+        }
+    }
+
+    /// The popover has a section per listed agent, so it goes when the lists
+    /// change under it.
+    #[test]
+    fn unlisting_an_agent_closes_the_agents_popover() {
+        use midgard::style::container::SessionStatus::Working;
+        let mut panel = agent_panel(config::PanelConfig::default(), &[Working], &[Working]);
+        let _ = panel.update(Message::Popover(popover::Message::Triggered(
+            PopoverKind::AgentUsage,
+        )));
+        let _ = reload(&mut panel, listing(&[config::ModuleName::Claude]));
+        assert!(!panel.popovers.is_open(PopoverKind::AgentUsage));
         assert!(panel.windows.is_empty());
     }
 
-    /// The global one-open-at-a-time rule covers the antigravity kind too.
+    /// The right region's split: the agents, `tray` and `notifications` leave
+    /// the status cluster wherever the config listed them; everything else
+    /// stays, in order.
     #[test]
-    fn the_antigravity_usage_popover_and_quick_settings_displace_each_other() {
-        let mut panel = test_panel();
-        let _ = panel.update(Message::Popover(popover::Message::Triggered(
-            PopoverKind::QuickSettings,
-        )));
+    fn the_right_region_split_extracts_the_standalone_groups() {
+        use config::ModuleName::{
+            Antigravity, Battery, Bluetooth, Claude, Mpris, Network, Notifications, Volume,
+        };
+        let split = |config: &config::PanelConfig| {
+            let [_, _, right] = config.regions();
+            Panel::right_region_split(&right)
+        };
+        let of = |right: &[config::ModuleName]| {
+            split(&config::PanelConfig {
+                right: right.to_vec(),
+                ..config::PanelConfig::default()
+            })
+        };
 
-        let _ = panel.update(Message::Popover(popover::Message::Triggered(
-            PopoverKind::AntigravityUsage,
-        )));
-
-        assert_eq!(panel.windows.len(), 1);
         assert_eq!(
-            panel.windows.values().next(),
-            Some(&SurfaceRole::Popover(PopoverKind::AntigravityUsage))
+            split(&config::PanelConfig::default()),
+            (
+                vec![Mpris, Volume, Network, Bluetooth, Battery],
+                true,
+                true,
+                true
+            )
         );
-    }
-
-    /// An antigravity usage-popover surface renders its content — the
-    /// `popover_view` arm for the new kind.
-    #[test]
-    fn a_registered_antigravity_usage_popover_surface_renders() {
-        let mut panel = test_panel();
-        let id = window::Id::unique();
-        panel
-            .windows
-            .insert(id, SurfaceRole::Popover(PopoverKind::AntigravityUsage));
-        let _: Element<'_, Message> = panel.view(id);
-    }
-
-    /// The right region's split: `claude`, `antigravity`, `tray` and
-    /// `notifications` leave the status cluster wherever the config listed
-    /// them; everything else stays, in order.
-    #[test]
-    fn the_right_region_split_extracts_the_four_standalone_groups() {
-        let panel = test_panel();
-        let (cluster, claude_listed, antigravity_listed, tray_listed, notifications_listed) =
-            panel.right_region_split();
-        assert_eq!(
-            cluster,
-            vec![
-                config::ModuleName::Mpris,
-                config::ModuleName::Volume,
-                config::ModuleName::Network,
-                config::ModuleName::Bluetooth,
-                config::ModuleName::Battery,
-            ]
-        );
-        assert!(claude_listed);
-        assert!(antigravity_listed);
-        assert!(tray_listed);
-        assert!(notifications_listed);
-
         // A config that drops them reports them unlisted — no phantom
         // trigger group for a module the user removed.
-        let trimmed = panel_with(config::PanelConfig {
-            right: vec![config::ModuleName::Battery],
-            ..config::PanelConfig::default()
-        });
-        let (cluster, claude_listed, antigravity_listed, tray_listed, notifications_listed) =
-            trimmed.right_region_split();
-        assert_eq!(cluster, vec![config::ModuleName::Battery]);
-        assert!(!claude_listed);
-        assert!(!antigravity_listed);
-        assert!(!tray_listed);
-        assert!(!notifications_listed);
-
-        // Each standalone group is independent: listing one and not the
-        // others must not drag the missing ones in (nor push them into the
-        // status cluster).
-        let agy_only = panel_with(config::PanelConfig {
-            right: vec![config::ModuleName::Antigravity, config::ModuleName::Battery],
-            ..config::PanelConfig::default()
-        });
-        let (cluster, claude_listed, antigravity_listed, tray_listed, notifications_listed) =
-            agy_only.right_region_split();
-        assert_eq!(cluster, vec![config::ModuleName::Battery]);
-        assert!(!claude_listed);
-        assert!(antigravity_listed);
-        assert!(!tray_listed);
-        assert!(!notifications_listed);
-
+        assert_eq!(of(&[Battery]), (vec![Battery], false, false, false));
+        // Each group is independent: listing one must not drag the others in
+        // (nor push them into the status cluster). Either agent is enough.
+        for agent in [Claude, Antigravity] {
+            assert_eq!(of(&[agent, Battery]), (vec![Battery], true, false, false));
+        }
         // And the bell on its own, since it is the one group rendered to the
         // *right* of the status cluster — a split that reported it as part of
         // the cluster would silently move it and change its click meaning.
-        let bell_only = panel_with(config::PanelConfig {
-            right: vec![
-                config::ModuleName::Notifications,
-                config::ModuleName::Battery,
-            ],
-            ..config::PanelConfig::default()
-        });
-        let (cluster, claude_listed, antigravity_listed, tray_listed, notifications_listed) =
-            bell_only.right_region_split();
-        assert_eq!(cluster, vec![config::ModuleName::Battery]);
-        assert!(!claude_listed);
-        assert!(!antigravity_listed);
-        assert!(!tray_listed);
-        assert!(notifications_listed);
+        assert_eq!(
+            of(&[Notifications, Battery]),
+            (vec![Battery], false, false, true)
+        );
     }
 
     // ---- Stage 21: tray menus via popovers ------------------------------
