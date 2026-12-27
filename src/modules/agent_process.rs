@@ -25,6 +25,7 @@
 //! starts a new one), and one session can move to a new process (a resume) or
 //! be open in two at once. The [`Tracker`] therefore keeps (session, process)
 //! pairs, and a session is over when the last process that reported it is gone.
+//! A session that says `ended` loses its pairs at once ([`Tracker::forget`]).
 //!
 //! # Late signals
 //!
@@ -82,14 +83,33 @@ pub enum Event {
 }
 
 /// The processes behind one agent's sessions. Each worker owns one.
-#[derive(Default)]
 pub struct Tracker {
     /// Which session was reported by which living process.
     links: Vec<(String, Process)>,
-    /// One future per distinct process in `links`, done when it exits.
+    /// The processes behind `exits`. Not the same as those in `links`: a
+    /// process whose sessions all ended is still watched, and the next session
+    /// in it must not open a second pidfd.
+    watched: Vec<Process>,
+    /// One future per process in `watched`, done when it exits.
     exits: FuturesUnordered<BoxFuture<'static, Process>>,
     /// Sessions that were over a moment ago, and since when.
     over: HashMap<String, Instant>,
+    /// Whether "no such process" can be believed. The scripts name PIDs of the
+    /// first PID namespace. A panel in another one (a sandbox) finds none of
+    /// them, and must not take living agents for dead.
+    sees_all_pids: bool,
+}
+
+impl Default for Tracker {
+    fn default() -> Self {
+        Self {
+            links: Vec::new(),
+            watched: Vec::new(),
+            exits: FuturesUnordered::new(),
+            over: HashMap::new(),
+            sees_all_pids: in_the_first_pid_namespace(),
+        }
+    }
 }
 
 impl Tracker {
@@ -97,7 +117,7 @@ impl Tracker {
     /// exit. Returns `true` when that process is already gone and no other one
     /// runs the session, so the session is over.
     pub fn report(&mut self, id: &str, process: Process, now: Instant) -> bool {
-        if self.links.iter().any(|(_, known)| *known == process) {
+        if self.watched.contains(&process) {
             // Already waiting for it. This is the usual case: the Antigravity
             // status line reports several times a second.
             self.link(id, process);
@@ -105,19 +125,29 @@ impl Tracker {
         }
         match watch(process) {
             Watch::Running(exit) => {
+                self.watched.push(process);
                 self.exits.push(exit);
                 self.link(id, process);
                 false
             }
-            Watch::Gone => {
+            Watch::Gone if self.sees_all_pids => {
                 let over = !self.has_process(id);
                 if over {
                     self.mark_over(id, now);
                 }
                 over
             }
-            Watch::Impossible => false,
+            Watch::Gone | Watch::Impossible => false,
         }
+    }
+
+    /// Forgets which processes ran a session, because it said that it ended.
+    ///
+    /// The process may well live on (`/clear`, `/resume`), and the session may
+    /// be resumed in another one. A link that stayed would keep it on the bar
+    /// after that other one is killed, or take it off with the old one.
+    pub fn forget(&mut self, id: &str) {
+        self.links.retain(|(linked, _)| linked != id);
     }
 
     /// Whether a status for this session comes from a script that outlived its
@@ -160,6 +190,7 @@ impl Tracker {
                 // so without this the caller's loop would spin.
                 return future::pending().await;
             };
+            self.watched.retain(|process| *process != exited);
             let mut ids = Vec::new();
             self.links.retain(|(id, process)| {
                 let gone = *process == exited;
@@ -264,6 +295,13 @@ fn open_pidfd(pid: u32) -> std::io::Result<OwnedFd> {
     // SAFETY: the call succeeded, so `fd` is a new, open descriptor that nothing
     // else owns. The kernel sets close-on-exec on every pidfd.
     Ok(unsafe { OwnedFd::from_raw_fd(fd as RawFd) })
+}
+
+/// Whether this program sees the PIDs of the whole machine. The number is a
+/// kernel constant; the scripts compare with the same one.
+fn in_the_first_pid_namespace() -> bool {
+    std::fs::read_link("/proc/self/ns/pid")
+        .is_ok_and(|namespace| namespace.as_os_str() == "pid:[4026531836]")
 }
 
 /// When the process with this PID started, from `/proc/<pid>/stat`.
@@ -536,6 +574,26 @@ mod tests {
     }
 
     #[test]
+    fn sessions_that_come_and_go_in_one_process_share_one_watch() {
+        block_on(async {
+            let mut tracker = Tracker::default();
+            let mut agent = agent();
+            // `/clear`, over and over: one session ends, the next one starts.
+            for number in 0..5 {
+                let id = number.to_string();
+                assert!(!tracker.report(&id, agent.process(), Instant::now()));
+                tracker.forget(&id);
+            }
+            assert_eq!(tracker.exits.len(), 1);
+
+            tracker.report("last", agent.process(), Instant::now());
+            assert_eq!(tracker.exits.len(), 1);
+            agent.kill();
+            assert_eq!(over(&mut tracker).await, ["last"]);
+        });
+    }
+
+    #[test]
     fn a_resumed_session_outlives_its_first_process() {
         block_on(async {
             let mut tracker = Tracker::default();
@@ -587,6 +645,21 @@ mod tests {
         });
     }
 
+    #[test]
+    fn a_panel_that_does_not_see_the_agents_takes_none_for_dead() {
+        block_on(async {
+            let mut tracker = Tracker {
+                sees_all_pids: false,
+                ..Tracker::default()
+            };
+            let mut agent = agent();
+            let unseen = agent.process();
+            agent.kill();
+            assert!(!tracker.report("a", unseen, Instant::now()));
+            assert!(!tracker.is_late("a", Instant::now()));
+        });
+    }
+
     // -- the scripts -------------------------------------------------------
 
     const HOOK: &str = r#"{"session_id":"s1","conversationId":"s1","transcript_path":"/t/s1","transcriptPath":"/t/s1"}"#;
@@ -611,15 +684,10 @@ mod tests {
         }
     }
 
-    /// The scripts name no process inside a container's PID namespace, and the
-    /// tests may run in one.
-    fn in_the_first_pid_namespace() -> bool {
-        std::fs::read_link("/proc/self/ns/pid")
-            .is_ok_and(|namespace| namespace.as_os_str() == "pid:[4026531836]")
-    }
-
     /// What a script must have sent, in order: the process if there is one to
     /// name, then the status with the body that older panels know.
+    /// Inside a container's PID namespace, where the tests may run, the scripts
+    /// name no process.
     fn expected(directory: &str, status: &str, process: Option<Process>) -> Vec<String> {
         let interface = sent_interface(directory);
         process

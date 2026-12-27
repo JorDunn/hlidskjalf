@@ -637,6 +637,9 @@ where
         if processes.is_late(&session_id, Instant::now()) {
             continue;
         }
+        if status == "ended" {
+            processes.forget(&session_id);
+        }
         // `""` is the emitter's "no payload to read", not a path.
         let transcript = (!transcript.is_empty()).then(|| PathBuf::from(transcript));
 
@@ -1197,6 +1200,52 @@ mod tests {
             worker.status("a", "working");
             worker.row(&["a"]).await;
             worker.send(PROCESS_MEMBER, &body);
+            worker.row(&[]).await;
+        });
+    }
+
+    #[test]
+    fn a_session_resumed_after_ended_leaves_with_its_new_process() {
+        // `/clear` and `/resume` end a session while its process lives on.
+        block_on(async {
+            let mut worker = Worker::start();
+            let (first, mut second) = (agent(), agent());
+            worker.process("a", &first);
+            worker.status("a", "idle");
+            worker.row(&["a"]).await;
+            worker.status("a", "ended");
+            worker.row(&[]).await;
+
+            worker.process("a", &second);
+            worker.status("a", "working");
+            worker.row(&["a"]).await;
+            second.kill();
+            worker.row(&[]).await;
+        });
+    }
+
+    #[test]
+    fn a_session_that_goes_on_without_a_process_survives_its_old_one() {
+        block_on(async {
+            let mut worker = Worker::start();
+            let mut old = agent();
+            worker.process("a", &old);
+            worker.status("a", "idle");
+            worker.row(&["a"]).await;
+            worker.status("a", "ended");
+            worker.row(&[]).await;
+
+            // It goes on where the script names no process. `b` shows when the
+            // exit of the old process was handled.
+            worker.status("a", "working");
+            worker.process("b", &old);
+            worker.status("b", "idle");
+            worker.row(&["a", "b"]).await;
+            old.kill();
+            worker.row(&["a"]).await;
+
+            // Its signals still count.
+            worker.status("a", "ended");
             worker.row(&[]).await;
         });
     }

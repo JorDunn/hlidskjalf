@@ -175,7 +175,9 @@ set -uo pipefail
 # line with more than one command keeps that shell in between. It exits at once,
 # and the panel would drop a live session. So walk up to the nearest process with
 # the agent's name. $2 is a PID that also counts, for an agent that tells its own.
-# A nested agent is the nearest one, so it wins over the agent around it.
+# A nested agent is the nearest one, so it wins over the agent around it. Only a
+# nested agent with another name that does not tell its PID is missed: then this
+# names the agent around it, and the session stays until that one exits.
 #
 # START is the start time from /proc/PID/stat; the two together stay unique when
 # the kernel reuses a PID. Inside a container a PID means nothing to the panel,
