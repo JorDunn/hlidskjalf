@@ -45,6 +45,12 @@ installed.
   vocabulary: `working | attention | done | idle | seen | ended` (plus
   `subagent` / `subagent-done`, kept for forward compatibility — nothing
   emits them today because agy has no subagent hook events).
+- `ProcessChanged(conversation_id: s, pid: u, started: t)` — the agy process the
+  conversation runs in, and its start time (field 22 of `/proc/<pid>/stat`, so
+  that a reused PID is not mistaken for it). Both scripts send it before each
+  status. The panel waits for that process to exit and then removes the
+  conversation. A script that is not sure of the process does not send it, and an
+  older panel skips it.
 - `UsageChanged(gemini_weekly_pct: d, gemini_weekly_resets_at: t,
   threep_weekly_pct: d, threep_weekly_resets_at: t)` — account-wide quota,
   emitted by `statusline.sh`. **Both windows are weekly** — the earlier
@@ -163,15 +169,19 @@ and this repo's tooling never writes under `~/.gemini/`) — flagged here so
 he can fix it himself, with the real bucket keys and field names now in
 hand.
 
-## Known limitation: no session-end event
+## No session-end event
 
 agy's five hook events (`PreToolUse`, `PostToolUse`, `PreInvocation`,
 `PostInvocation`, `Stop`) include nothing equivalent to Claude Code's
 `SessionEnd`. `emit.sh ended` exists and works (a hand-rolled wrapper could
-call it), but nothing agy fires today ever does — so, unlike Claude Code,
-where a stale session is an edge case, an Antigravity session **normally**
-lingers until the panel restarts, even for conversations long finished. This
-is accepted, not a bug to fix here (Jordan, 2026-08-14) — see
-`src/modules/antigravity.rs`'s module doc comment for the full reasoning
-against adding a TTL sweep (it would require a timer, which is the poll
-CLAUDE.md forbids).
+call it), but nothing agy fires ever does. The panel therefore goes by the agy
+process (`ProcessChanged` above): when it exits or is killed, its conversations
+leave the bar.
+
+What still lingers:
+
+- A conversation that you leave for another one in the same agy stays until that
+  agy exits, because nothing says that it is over.
+- A conversation stays until the panel restarts when the scripts are older than
+  `ProcessChanged`, or run inside a container, where a PID means nothing to the
+  panel.

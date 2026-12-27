@@ -79,6 +79,10 @@
 //!   merely lacks usage data. The transcript is *stored*, never watched: it
 //!   is read exactly once per usage-popover open, which is a click, not a
 //!   poll.
+//! - Signal `ProcessChanged(conversation_id: s, pid: u, started: t)`
+//!   ([`PROCESS_MEMBER`]): the agy process that conversation runs in, sent by
+//!   both scripts before each status. It never adds a conversation, it only
+//!   says when one is over.
 //! - Signal `UsageChanged(gemini_weekly_pct: d, gemini_weekly_resets_at: t,
 //!   third_party_weekly_pct: d, third_party_weekly_resets_at: t)`
 //!   ([`USAGE_MEMBER`]) — the account's quota gauges, emitted by
@@ -146,39 +150,34 @@
 //! deliberately randomized per process), so a status change would be free to
 //! shuffle the whole row. [`Sessions`] is therefore a plain `Vec` in
 //! **first-seen order**: a status change rewrites an entry in place and never
-//! moves it, and only `"ended"` ever removes one. Linear scan by id is the
+//! moves it, and only the end of a session removes one. Linear scan by id is the
 //! lookup, which is the right call at this size.
 //!
-//! # No session-end event: the stale session is worse here, and still not swept
+//! # No session-end event: the process says it instead
 //!
-//! `claude.rs` documents a stale-session quirk — a session that dies without
-//! ever sending `"ended"` leaves its last known status in the list forever.
-//! For agy that is not an edge case but the **normal path**: there is no
-//! `SessionEnd`-equivalent hook in agy's five events, so nothing routinely
-//! emits `"ended"` at all. Antigravity icons therefore linger until the panel
-//! restarts. (The `"ended"` arm still exists and works — a future agy hook,
-//! or a hand-rolled wrapper, can use it — nothing emits it today.)
+//! None of agy's five hook events fires when a session ends, so nothing sends
+//! `"ended"` in practice (the arm in [`fold`] is there for a hand-written
+//! wrapper, or a future hook). What does end is the agy process. The scripts
+//! name it (`ProcessChanged`), and the worker removes the conversation when it
+//! exits; see `modules::agent_process`.
 //!
-//! This is **accepted, not fixed** (Jordan, 2026-08-14). The obvious remedy, a
-//! TTL sweep dropping entries older than N minutes, needs a *timer* driving
-//! the worker, which is exactly the poll CLAUDE.md forbids: every other
-//! module's reconnect backoff only paces retries *while disconnected* and
-//! never ticks while healthy, and a sweep has no equivalent "only while
-//! unhealthy" excuse — it would have to wake on a schedule regardless of
-//! whether anything changed. (The breath timer in `modules::agents` is not a
-//! counter-example: it is sanctioned, purely cosmetic, and runs only while
-//! there is something to animate.) A lingering icon is cosmetic, and it
-//! self-heals the moment that same conversation id reports any status again.
-//! Documented in the README's known-limitations section rather than swept.
+//! Two consequences. A conversation that was left for another one inside the
+//! same agy stays on the bar until that agy exits, because nothing says that it
+//! is over. And a conversation whose script names no process (an older script,
+//! or one that is not sure) stays until the panel restarts. A sweep that drops
+//! old entries would need a timer that ticks whether or not anything changed,
+//! which is the poll CLAUDE.md forbids.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use iced::futures::channel::mpsc;
-use iced::futures::stream::StreamExt;
 use iced::futures::{SinkExt, Stream};
 use iced::Subscription;
 use midgard::style::container::SessionStatus;
 use zbus::{Connection, MatchRule, MessageStream};
+
+use super::agent_process::{self, Event, Tracker, PROCESS_MEMBER};
 
 /// The Antigravity module's own message type (the per-module refactor's
 /// shape — see `modules::clock::Message` for the full teaching note).
@@ -551,10 +550,9 @@ impl Antigravity {
 /// `"ended"` must render identically (as nothing), and deleting the entry is
 /// what makes that true for free instead of needing the view to filter out an
 /// `Ended` state on every render. **Nothing emits `"ended"` today**: agy has
-/// no `SessionEnd`-equivalent hook, so in practice dots linger until the
-/// panel restarts (see the module doc comment's last section — accepted, no
-/// TTL sweep). The arm is kept because it is the *only* way an entry can ever
-/// leave the row, and a future agy hook (or a wrapper script) can use it.
+/// no `SessionEnd`-equivalent hook, so in practice an entry leaves when its
+/// process exits (see the module doc comment's last section). The arm is kept
+/// for a wrapper script or a future agy hook.
 ///
 /// An unrecognized `status` string (a future emitter revision, a typo in a
 /// hand-edited `hooks.json` command) is ignored — the entry, if any, keeps
@@ -713,7 +711,7 @@ fn fold_tokens(sessions: &mut Sessions, conversation_id: String, tokens: Tokens)
     sessions.set_tokens(&conversation_id, tokens);
 }
 
-/// Which of the interface's three signals just arrived — the worker's
+/// Which of the interface's signals just arrived — the worker's
 /// dispatch, resolved from the message's member name before its body is
 /// touched (the body type differs per signal, so there is nothing to read
 /// until this is known).
@@ -729,6 +727,8 @@ enum Incoming {
     Usage,
     /// `TokensChanged` — per-session token counters, folds onto the entry.
     Tokens,
+    /// `ProcessChanged` — the process a session runs in; can only remove one.
+    Process,
 }
 
 /// Builds the async stream the subscription runs. See `battery.rs`'s
@@ -752,7 +752,7 @@ fn antigravity_stream() -> impl Stream<Item = Message> {
 /// Teaching note (async ownership): `sender` is borrowed mutably for the
 /// whole call rather than moved, because the caller above needs it back to
 /// send the default state if this returns `Err`. Everything else the worker
-/// touches — the connection, the rule, the stream, the two dedupe caches — is
+/// touches — the connection, the rule, the stream, the dedupe caches — is
 /// owned locally and dropped when the task ends, which is exactly what makes
 /// "worker ends quietly" a complete cleanup story.
 ///
@@ -776,7 +776,7 @@ async fn watch_antigravity(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
     // doc comment.
     //
     // Deliberately no `.member(...)`: one interface-wide rule feeding one
-    // worker that dispatches on the member name reads better than two parallel
+    // worker that dispatches on the member name reads better than several parallel
     // rule/stream/loop stacks differing only in their body types — and a match
     // rule is the bus-side filter anyway, so the only messages reaching the
     // dispatch below are this interface's own. Note that "this interface's
@@ -795,6 +795,21 @@ async fn watch_antigravity(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
     // worker's channel capacity in this crate.
     let mut signals = MessageStream::for_match_rule(rule, &connection, Some(8)).await?;
 
+    follow(&mut signals, sender).await;
+    Ok(())
+}
+
+/// The worker's loop: folds every signal, and every session that is over, into
+/// the list and ships it. Takes the signals as any stream, so the tests can run
+/// this very loop without a bus. Returns when the stream or the receiving side
+/// is gone.
+async fn follow<S>(signals: &mut S, sender: &mut mpsc::Sender<Message>)
+where
+    S: Stream<Item = zbus::Result<zbus::Message>> + Unpin,
+{
+    // The processes behind the sessions, so that a session leaves the row when
+    // its process exits (see `modules::agent_process`).
+    let mut processes = Tracker::default();
     let mut sessions = Sessions::default();
     // Dedupe against the last sent value. Load-bearing here in a way it only
     // half was for Claude Code: agy's statusline emits `"seen"` *and*
@@ -809,29 +824,42 @@ async fn watch_antigravity(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
     // exact repeats this suppression keeps off the UI thread.
     let mut last_usage: Option<Usage> = None;
 
-    while let Some(message) = signals.next().await {
-        // A message that fails to arrive cleanly (a transport-level error) is
-        // skipped, not fatal — one bad frame shouldn't tear down every other
-        // conversation's status. `MatchRule` already guarantees anything that
-        // *does* arrive here matches interface/path, so the member name is the
-        // only thing left to look at before reading the body.
-        let Ok(message) = message else {
-            continue;
+    loop {
+        let message = match processes.next(signals).await {
+            // A frame that failed to arrive cleanly never gets this far, and
+            // the match rule already guarantees the interface and the path, so
+            // the member name is the only thing left to look at.
+            Event::Signal(message) => message,
+            Event::Over(ids) => {
+                for id in ids {
+                    sessions.remove(&id);
+                }
+                if !ship(&sessions, &mut last_sent, sender).await {
+                    return;
+                }
+                continue;
+            }
+            // The session bus connection itself is gone. Rare, and not
+            // retried; the worker ends quietly like `battery`'s and
+            // `network`'s. Sessions on screen at that moment stay there until
+            // the panel restarts.
+            Event::Closed => return,
         };
 
         // Dispatch on the member name — the one branch point the widened match
         // rule buys, and the reason the rule deliberately carries no
-        // `.member(...)` filter. An unknown member (a future fourth signal
+        // `.member(...)` filter. An unknown member (a future signal
         // this build predates) is skipped, same posture as an unknown status
         // string in `fold`.
         //
-        // Two of the three arms end in the same "re-ship the folded list if it
+        // All arms but the first end in the same "re-ship the folded list if it
         // changed" tail below, so this resolves the member first and branches
         // once, rather than duplicating that tail per signal.
         let incoming = match message.header().member().map(|member| member.as_str()) {
             Some(USAGE_MEMBER) => Incoming::Usage,
             Some(TOKENS_MEMBER) => Incoming::Tokens,
             Some(STATUS_MEMBER) => Incoming::Status,
+            Some(PROCESS_MEMBER) => Incoming::Process,
             _ => continue,
         };
 
@@ -847,7 +875,7 @@ async fn watch_antigravity(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
                     continue;
                 }
                 if sender.send(Message::UsageUpdated(usage)).await.is_err() {
-                    return Ok(());
+                    return;
                 }
                 last_usage = Some(usage);
                 continue;
@@ -861,7 +889,18 @@ async fn watch_antigravity(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
                 let Some((conversation_id, tokens)) = parse_tokens(&message) else {
                     continue;
                 };
+                if processes.is_late(&conversation_id, Instant::now()) {
+                    continue;
+                }
                 fold_tokens(&mut sessions, conversation_id, tokens);
+            }
+            Incoming::Process => {
+                let Some((conversation_id, process)) = agent_process::parse(&message) else {
+                    continue;
+                };
+                if processes.report(&conversation_id, process, Instant::now()) {
+                    sessions.remove(&conversation_id);
+                }
             }
             Incoming::Status => {
                 // The signal's signature is `sss` (`conversation_id`,
@@ -882,6 +921,9 @@ async fn watch_antigravity(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
                         Err(_) => continue,
                     },
                 };
+                if processes.is_late(&conversation_id, Instant::now()) {
+                    continue;
+                }
                 // `""` is the emitter's "no payload to read", not a path.
                 let transcript = (!transcript.is_empty()).then(|| PathBuf::from(transcript));
 
@@ -889,27 +931,31 @@ async fn watch_antigravity(sender: &mut mpsc::Sender<Message>) -> zbus::Result<(
             }
         }
 
-        if last_sent.as_ref() == Some(&sessions) {
-            continue;
+        if !ship(&sessions, &mut last_sent, sender).await {
+            return;
         }
-        if sender
-            .send(Message::Updated(sessions.clone()))
-            .await
-            .is_err()
-        {
-            // Receiving side gone (subscription dropped) — stop quietly.
-            return Ok(());
-        }
-        last_sent = Some(sessions.clone());
     }
+}
 
-    // The stream ended — the session bus connection itself is gone. Rare (see
-    // this fn's doc comment), and not retried; returning `Ok` here (rather than
-    // an error the wrapper would turn into a default-state send) matches
-    // `battery`/`network`'s "worker ends quietly" contract for this same case.
-    // The accepted cost is the same lingering-dot one the module doc comment
-    // already describes at length, which for agy is the normal ending anyway.
-    Ok(())
+/// Sends the list to the panel unless it is the one sent last. Returns `false`
+/// when the receiving side is gone (subscription dropped).
+async fn ship(
+    sessions: &Sessions,
+    last_sent: &mut Option<Sessions>,
+    sender: &mut mpsc::Sender<Message>,
+) -> bool {
+    if last_sent.as_ref() == Some(sessions) {
+        return true;
+    }
+    if sender
+        .send(Message::Updated(sessions.clone()))
+        .await
+        .is_err()
+    {
+        return false;
+    }
+    *last_sent = Some(sessions.clone());
+    true
 }
 
 #[cfg(test)]
@@ -1600,5 +1646,171 @@ mod tests {
         fold(&mut sessions, "a".to_string(), "ended");
         antigravity.update(Message::Updated(sessions));
         assert!(antigravity.statuses().next().is_none());
+    }
+
+    // -- the worker, with real processes -----------------------------------
+
+    use crate::modules::agent_process::testing::{
+        self, agent, assert_private_bus, block_on, next_where, process_body, FakeAgent,
+    };
+
+    /// The running worker loop, with the test in the place of the bus.
+    struct Worker {
+        bus: mpsc::UnboundedSender<zbus::Result<zbus::Message>>,
+        shipped: mpsc::Receiver<Message>,
+    }
+
+    impl Worker {
+        fn start() -> Self {
+            let (bus, mut signals) = mpsc::unbounded();
+            let (mut sender, shipped) = mpsc::channel(8);
+            tokio::spawn(async move { follow(&mut signals, &mut sender).await });
+            Self { bus, shipped }
+        }
+
+        fn send<B>(&self, member: &str, body: &B)
+        where
+            B: serde::ser::Serialize + zbus::zvariant::DynamicType,
+        {
+            let message = testing::signal(ANTIGRAVITY_PATH, ANTIGRAVITY_INTERFACE, member, body);
+            self.bus
+                .unbounded_send(Ok(message))
+                .expect("a running worker");
+        }
+
+        fn status(&self, id: &str, status: &str) {
+            self.send(STATUS_MEMBER, &(id, status, ""));
+        }
+
+        fn process(&self, id: &str, agent: &FakeAgent) {
+            self.send(PROCESS_MEMBER, &process_body(id, agent.process()));
+        }
+
+        /// Waits until the row holds exactly these sessions.
+        async fn row(&mut self, wanted: &[&str]) {
+            next_where(
+                &mut self.shipped,
+                |message| matches!(message, Message::Updated(sessions) if ids(sessions) == wanted),
+            )
+            .await;
+        }
+    }
+
+    #[test]
+    fn a_killed_session_leaves_and_a_quiet_one_stays() {
+        block_on(async {
+            let mut worker = Worker::start();
+            let (mut killed, quiet) = (agent(), agent());
+            worker.process("killed", &killed);
+            worker.status("killed", "working");
+            worker.process("quiet", &quiet);
+            worker.status("quiet", "attention");
+            worker.row(&["killed", "quiet"]).await;
+
+            killed.kill();
+            worker.row(&["quiet"]).await;
+        });
+    }
+
+    #[test]
+    fn a_session_without_a_process_stays_as_before() {
+        // An older script sends `sss`, or even `ss`, and nothing else.
+        block_on(async {
+            let mut worker = Worker::start();
+            let mut other = agent();
+            worker.status("old", "working");
+            worker.send(STATUS_MEMBER, &("older", "idle"));
+            worker.process("new", &other);
+            worker.status("new", "idle");
+            worker.row(&["old", "older", "new"]).await;
+
+            other.kill();
+            worker.row(&["old", "older"]).await;
+            worker.status("old", "ended");
+            worker.row(&["older"]).await;
+        });
+    }
+
+    #[test]
+    fn a_status_that_outlived_its_agent_does_not_bring_the_session_back() {
+        block_on(async {
+            let mut worker = Worker::start();
+            let (mut first, second) = (agent(), agent());
+            worker.process("a", &first);
+            worker.status("a", "working");
+            worker.row(&["a"]).await;
+            first.kill();
+            worker.row(&[]).await;
+
+            // The straggler, and a session that shows it was dealt with.
+            worker.status("a", "done");
+            worker.send(TOKENS_MEMBER, &("a", 1u64, 1u64, 1u64));
+            worker.status("b", "idle");
+            worker.row(&["b"]).await;
+
+            // A resume names the new process first.
+            worker.process("a", &second);
+            worker.status("a", "idle");
+            worker.row(&["b", "a"]).await;
+        });
+    }
+
+    #[test]
+    fn a_session_whose_process_is_already_gone_never_stays() {
+        block_on(async {
+            let mut worker = Worker::start();
+            let mut gone = agent();
+            let body = process_body("a", gone.process());
+            gone.kill();
+            // The status first, as if the two signals had overtaken each other.
+            worker.status("a", "working");
+            worker.row(&["a"]).await;
+            worker.send(PROCESS_MEMBER, &body);
+            worker.row(&[]).await;
+        });
+    }
+
+    #[test]
+    fn a_signal_from_a_newer_script_is_skipped() {
+        block_on(async {
+            let mut worker = Worker::start();
+            worker.send("SomethingNew", &("a", 1u32));
+            worker.send(PROCESS_MEMBER, &("a", "not a pid"));
+            worker.status("b", "idle");
+            worker.row(&["b"]).await;
+        });
+    }
+
+    // The shipped script, the real `busctl` and the real subscription worker:
+    //
+    //     dbus-run-session -- cargo test --bin hlidskjalf -- --ignored a_killed_session_leaves_over
+    #[test]
+    #[ignore = "needs a private session bus — see the comment above"]
+    fn a_killed_session_leaves_over_a_real_bus() {
+        assert_private_bus();
+        block_on(async {
+            let (mut sender, mut shipped) = mpsc::channel(8);
+            tokio::spawn(async move { watch_antigravity(&mut sender).await });
+            let shown = |wanted: usize| move |message: &Message| matches!(message, Message::Updated(sessions) if ids(sessions).len() == wanted);
+
+            // The agent runs before the panel listens, so it reports until the
+            // panel has heard it, as a session does with its later signals.
+            let mut agent = FakeAgent::start("agy", "", false);
+            let script = testing::script("antigravity", "statusline.sh");
+            let report = format!(
+                r#"printf '%s' '{{"conversation_id":"a","agent_state":"idle"}}' | {script}"#
+            );
+            loop {
+                agent.run(&report);
+                let heard = next_where(&mut shipped, shown(1));
+                let wait = std::time::Duration::from_millis(200);
+                if tokio::time::timeout(wait, heard).await.is_ok() {
+                    break;
+                }
+            }
+
+            agent.kill();
+            next_where(&mut shipped, shown(0)).await;
+        });
     }
 }

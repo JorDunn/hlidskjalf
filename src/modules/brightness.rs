@@ -359,8 +359,8 @@ fn brightness_worker(sender: mpsc::UnboundedSender<Message>) {
 /// direct dependency for the *name* rather than for new code in the binary —
 /// the same reasoning the `serde` line in `Cargo.toml` gives for its derive.
 ///
-/// The `unsafe` block is three lines and is the only one in the crate: one
-/// fully-initialised `pollfd`, a count that matches, and an infinite timeout.
+/// The `unsafe` block is three lines: one fully-initialised `pollfd`, a count
+/// that matches, and an infinite timeout.
 fn wait_readable(fd: RawFd) -> bool {
     let mut descriptor = libc::pollfd {
         fd,
