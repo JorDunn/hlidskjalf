@@ -82,6 +82,10 @@ examples in `/usr/share/doc/hlidskjalf/antigravity/`.
 2. Add the hooks. If you have no hooks file, copy `hooks.json.example` to
    `~/.gemini/config/hooks.json` (all workspaces) or `<workspace>/.agents/hooks.json`
    (one workspace). If you have one, copy the `"hlidskjalf-antigravity"` key into it.
+   If you copied an earlier version of the example, first remove its keys `//`,
+   `//why-not-pretooluse-posttooluse`, `name`, `enabled` and `hooks` from the top level of
+   your file, or agy still refuses the whole file. If the file holds nothing else, replace
+   it with the new example.
    Hooks do **not** go in `~/.gemini/antigravity-cli/settings.json`.
 3. Add the status line. From `settings.json.example`, merge only the `statusLine` key into
    `~/.gemini/antigravity-cli/settings.json`. The example also runs

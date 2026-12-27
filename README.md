@@ -437,7 +437,10 @@ The Arch package installs:
    ```
 
    If you have one, copy the `"hlidskjalf-antigravity"` key of the example into it, next
-   to your own hooks.
+   to your own hooks. If you copied an earlier version of the example, first remove its
+   keys `//`, `//why-not-pretooluse-posttooluse`, `name`, `enabled` and `hooks` from the
+   top level of your file, or agy still refuses the whole file. If the file holds nothing
+   else, replace it with the new example.
 3. Add the status line. From the status line example, merge only the `statusLine` key into
    `~/.gemini/antigravity-cli/settings.json`; leave out the other key. The example runs a
    second script after the panel's one. If you have no status line command of your own,
