@@ -10,7 +10,8 @@
     "documentation — see the note at the bottom) to one of:",
     "  ~/.gemini/config/hooks.json          (global, all workspaces)",
     "  <workspace>/.agents/hooks.json       (this workspace only)",
-    "and fill in the real path to emit.sh (see below). The '//'-prefixed",
+    "The commands below run the emit.sh that the hlidskjalf package installs;",
+    "change the path if you run it from somewhere else. The '//'-prefixed",
     "keys below are valid JSON but are NOT part of agy's hooks.json schema",
     "(they're a comment convention, not a documented field) — strip them",
     "before installing if agy's loader turns out to validate strictly",
@@ -43,7 +44,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/Developer/hlidskjalf/contrib/antigravity/emit.sh working",
+            "command": "/usr/lib/hlidskjalf/antigravity/emit.sh working",
             "timeout": 5
           }
         ]
@@ -55,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/Developer/hlidskjalf/contrib/antigravity/emit.sh done",
+            "command": "/usr/lib/hlidskjalf/antigravity/emit.sh done",
             "timeout": 5
           }
         ]
