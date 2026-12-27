@@ -25,7 +25,8 @@
     "     settings keys — colorScheme, enableTelemetry, trustedWorkspaces —",
     "     stay whatever Jordan already has; this file only shows the one key",
     "     that changes).",
-    "  3. Confirm both scripts are executable (chmod +x).",
+    "  3. Confirm both scripts are executable (the hlidskjalf package installs",
+    "     its copy of statusline.sh that way).",
     "",
     "Why `command` reads stdin once and fans it out with printf, rather than",
     "two commands chained with `&&` each reading stdin themselves: stdin is a",
@@ -45,6 +46,6 @@
   ],
   "statusLine": {
     "type": "command",
-    "command": "payload=$(cat); printf '%s' \"$payload\" | $HOME/Developer/hlidskjalf/contrib/antigravity/statusline.sh; printf '%s' \"$payload\" | $HOME/.gemini/antigravity-cli/statusline.sh"
+    "command": "payload=$(cat); printf '%s' \"$payload\" | /usr/lib/hlidskjalf/antigravity/statusline.sh; printf '%s' \"$payload\" | $HOME/.gemini/antigravity-cli/statusline.sh"
   }
 }
