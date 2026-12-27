@@ -185,8 +185,9 @@ value.
 
 The panel shows your Claude Code and Antigravity sessions in one island, or in one group
 in ledger style. Each open session is one icon: first the Claude Code sessions, then the
-Antigravity ones, each in the order they started to report. Without sessions there is no
-island. Sessions that are working, or have subagents at work, fade in and out together.
+Antigravity ones, each in the order they started to report. An icon goes away when its
+session ends, also when the agent was killed. Without sessions there is no island. Sessions
+that are working, or have subagents at work, fade in and out together.
 
 `ai-style` sets how an icon shows what its session is doing:
 
@@ -319,20 +320,25 @@ The [AI island](#the-ai-island) tracks Claude Code sessions via a small broadcas
 Code's own process or files:
 
 - **Bus**: session bus · **path** `/io/nodetwo/Midgard/ClaudeCode1` · **interface**
-  `io.nodetwo.Midgard.ClaudeCode1`, with two signals:
+  `io.nodetwo.Midgard.ClaudeCode1`, with three signals:
   - `StatusChanged(session_id: s, status: s, transcript_path: s)`, where `status` ∈
     `working | subagent | subagent-done | attention | done | idle | ended`. The popover
     reads the token totals from the transcript file, once each time it opens.
+  - `ProcessChanged(session_id: s, pid: u, started: t)`: the Claude Code process that runs
+    the session, and its start time from `/proc/<pid>/stat`. The panel waits for that
+    process to exit and then removes the session. The script sends it before each status,
+    or not at all when it is not sure of the process.
   - `UsageChanged(five_hour_pct: d, five_hour_resets_at: t, seven_day_pct: d,
     seven_day_resets_at: t)`: the account's rate limits, for the popover.
 - **Update the scripts and the panel at the same time.** These are broadcast signals: if
   the two use different bus names, the island stays empty and neither side reports an
   error. Hooks that run the scripts straight from a checkout change as soon as the
-  checkout is updated, before the new panel is installed.
+  checkout is updated, before the new panel is installed. A script without
+  `ProcessChanged` still works, and so does a panel that does not know it; killed sessions
+  then stay on the bar, as they always did.
 - [`contrib/claude-code/emit.sh`](contrib/claude-code/emit.sh) is the hook-side emitter
-  of `StatusChanged`:
-  a `busctl --user emit` one-liner that reads the session id from
-  `$CLAUDE_CODE_SESSION_ID` (falling back to the hook's stdin JSON) and exits. It never
+  of `StatusChanged` and `ProcessChanged`: a short script around `busctl --user emit` that
+  reads the session id from `$CLAUDE_CODE_SESSION_ID` (falling back to the hook's stdin JSON) and exits. It never
   fails loudly — every error path exits 0 quietly, since a missing status update is far
   less disruptive than a hook that errors mid-session.
 - [`contrib/claude-code/statusline.sh`](contrib/claude-code/statusline.sh) sends
@@ -452,18 +458,14 @@ bugs:
   above). So this grid entry stays a disabled placeholder, and does not add a second,
   competing control. A Wi-Fi power toggle was explicitly declined (iwd status display
   only, per CLAUDE.md).
-- **Stale Claude Code sessions never expire.** A session that dies without emitting
-  `ended` (a killed terminal, a sleep) leaves its last status in the map forever — no TTL
-  sweep exists, because a sweep needs a timer ticking regardless of whether anything
-  changed, which is exactly the poll CLAUDE.md forbids on every other path. Self-heals on
-  a panel restart.
-- **Antigravity has no session-end event at all, so this is the normal case, not an edge
-  case.** agy's five hook events don't include anything equivalent to `SessionEnd` — no
-  agy configuration can emit `ended` today — so Antigravity icons routinely linger until
-  the panel restarts, more visibly than the Claude Code quirk above. Accepted, not fixed
-  (Jordan, 2026-08-14): the fix is the same TTL sweep, and it needs the same forbidden
-  timer. See `contrib/antigravity/README.md`'s "Known limitation" section and
-  `src/modules/antigravity.rs`'s module doc comment.
+- **A session can only be cleared when the panel knows its process.** The hook scripts tell
+  it which process that is. A session stays on the bar until the panel restarts when it
+  ends without `ended` and the script sent no process: a script from before
+  `ProcessChanged`, or an agent inside a container. There is no time limit instead,
+  because a session that waits for you all day is still a session.
+- **An Antigravity conversation that you leave for another one in the same `agy` stays until
+  that `agy` exits.** None of agy's hooks says that a conversation is over, so the end of
+  its process is the only sign.
 - **The tray's `NeedsAttention` state** renders as a 2px `interaction.active` ring around
   the icon — precedent-following (the same idiom `card_urgent` uses) but genuinely
   unreviewed against any design mockup. Trivial to change if it doesn't read right live.
