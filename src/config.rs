@@ -2299,4 +2299,191 @@ mod tests {
         assert_eq!(config.style, PanelStyle::Ledger);
         assert_eq!(config.edge, Edge::Bottom, "earlier override undisturbed");
     }
+
+    /// The settings page `ivaldi` draws, which the package installs.
+    const PAGE: &str = include_str!("../contrib/pages/panel.toml");
+
+    /// The page's controls in file order, each as its TOML table.
+    fn page_controls() -> Vec<Table> {
+        let page: Table = toml::from_str(PAGE).expect("well-formed TOML");
+        page["section"]
+            .as_array()
+            .expect("sections")
+            .iter()
+            .flat_map(|section| section["control"].as_array().expect("controls"))
+            .map(|control| control.as_table().expect("a control").clone())
+            .collect()
+    }
+
+    fn page_control(key: &str) -> Table {
+        page_controls()
+            .into_iter()
+            .find(|control| control["key"].as_str() == Some(key))
+            .unwrap_or_else(|| panic!("no control for {key}"))
+    }
+
+    fn choice_values(key: &str) -> Vec<String> {
+        page_control(key)["choices"]
+            .as_array()
+            .expect("choices")
+            .iter()
+            .map(|choice| choice["value"].as_str().expect("a value").to_owned())
+            .collect()
+    }
+
+    /// The `[panel]` settings after `ivaldi` saved `value` under `key`, which
+    /// may name a key of a nested table (`window-title.max-chars`).
+    fn saved(key: &str, value: Value) -> PanelSettings {
+        let mut table = Table::new();
+        match key.split_once('.') {
+            Some((outer, inner)) => {
+                let nested = Table::from_iter([(inner.to_owned(), value)]);
+                table.insert(outer.to_owned(), Value::Table(nested));
+            }
+            None => {
+                table.insert(key.to_owned(), value);
+            }
+        }
+        PanelSettings::from_table(&table)
+    }
+
+    #[test]
+    fn the_page_has_a_control_of_the_right_type_for_every_setting() {
+        let page: Table = toml::from_str(PAGE).expect("well-formed TOML");
+        assert_eq!(page["table"].as_str(), Some(TABLE));
+        let controls = page_controls();
+        let found: Vec<(&str, &str)> = controls
+            .iter()
+            .map(|c| (c["key"].as_str().unwrap(), c["type"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("style", "choice"),
+                ("edge", "choice"),
+                ("height", "decimal"),
+                ("padding-top", "decimal"),
+                ("padding-right", "decimal"),
+                ("padding-bottom", "decimal"),
+                ("padding-left", "decimal"),
+                ("left", "list"),
+                ("center", "list"),
+                ("right", "list"),
+                ("mark", "choice"),
+                ("launcher", "text"),
+                ("window-title.max-chars", "integer"),
+                ("window-title.overflow", "choice"),
+                ("claude-icon", "choice"),
+                ("ai-style", "choice"),
+                ("strip-style", "choice"),
+            ]
+        );
+    }
+
+    /// Saving a control's `default` changes nothing, so the page shows what
+    /// the panel does while the key is unset.
+    #[test]
+    fn the_page_defaults_are_the_built_in_defaults() {
+        for control in page_controls() {
+            let key = control["key"].as_str().unwrap();
+            // The sizes follow the theme while unset, so they have no
+            // default to show.
+            if key == "height" || key.starts_with("padding-") {
+                assert!(!control.contains_key("default"), "{key}");
+                assert!(control.contains_key("unset-label"), "{key}");
+                continue;
+            }
+            let settings = saved(key, control["default"].clone());
+            assert_eq!(settings, PanelSettings::default(), "{key}");
+        }
+    }
+
+    /// Each value the page offers is one the parser knows, and no two of a
+    /// control mean the same thing.
+    #[test]
+    fn the_page_choices_are_accepted_and_distinct() {
+        for control in page_controls() {
+            let key = control["key"].as_str().unwrap();
+            let kind = control["type"].as_str().unwrap();
+            if kind != "choice" && kind != "list" {
+                continue;
+            }
+            let mut seen: Vec<PanelConfig> = Vec::new();
+            for value in choice_values(key) {
+                let value = Value::String(value);
+                let value = match kind {
+                    "list" => Value::Array(vec![value]),
+                    _ => value,
+                };
+                let settings = saved(key, value.clone());
+                assert!(settings.warnings.is_empty(), "{key} = {value}");
+                assert!(!seen.contains(&settings.config), "{key} = {value}");
+                seen.push(settings.config);
+            }
+        }
+    }
+
+    #[test]
+    fn the_page_offers_every_value() {
+        let expected: [(&str, &[&str]); 7] = [
+            ("style", &["ledger", "islands"]),
+            ("edge", &["top", "bottom"]),
+            (
+                "mark",
+                &[
+                    "builtin:mannaz",
+                    "builtin:mannaz-plain",
+                    "builtin:horns",
+                    "builtin:notch",
+                    "none",
+                ],
+            ),
+            ("window-title.overflow", &["truncate", "marquee"]),
+            ("claude-icon", &["anthropic", "claude-code"]),
+            ("ai-style", &["tint", "badge", "tile"]),
+            ("strip-style", &["knotwork", "twist", "beard"]),
+        ];
+        for (key, values) in expected {
+            assert_eq!(choice_values(key), values, "{key}");
+        }
+        // Every module is in one of the default lists, so together they name
+        // all that a list can hold.
+        let defaults = PanelConfig::default();
+        let modules = [defaults.left, defaults.center, defaults.right].concat();
+        for list in ["left", "center", "right"] {
+            let names = choice_values(list);
+            assert_eq!(names.len(), modules.len(), "{list}");
+            for module in &modules {
+                assert!(
+                    names.iter().any(|n| ModuleName::parse(n) == Some(*module)),
+                    "{list} does not offer {module:?}"
+                );
+            }
+        }
+        // `file:` paths are typed by hand.
+        assert_eq!(page_control("mark")["custom"].as_bool(), Some(true));
+    }
+
+    /// The page's lowest numbers are the parser's: `min` is taken and anything
+    /// below it is refused. The parser has no upper limit, so neither does the
+    /// page.
+    #[test]
+    fn the_page_ranges_are_the_parsers() {
+        for control in page_controls() {
+            let key = control["key"].as_str().unwrap();
+            let kind = control["type"].as_str().unwrap();
+            if kind != "decimal" && kind != "integer" {
+                continue;
+            }
+            assert!(!control.contains_key("max"), "{key}");
+            let min = control["min"].as_integer().expect("an integer min");
+            let lowest = saved(key, Value::Integer(min));
+            assert!(lowest.warnings.is_empty(), "{key} = {min}");
+            let below = match kind {
+                "integer" => Value::Integer(min - 1),
+                _ => Value::Float(min as f64 - 0.5),
+            };
+            assert!(!saved(key, below).warnings.is_empty(), "{key} below {min}");
+        }
+    }
 }
