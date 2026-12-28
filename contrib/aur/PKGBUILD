@@ -11,7 +11,7 @@ pkgver=@PKGVER@
 pkgrel=1
 pkgdesc='Hlidskjalf, the status bar for the Midgard desktop environment (niri, wlr-layer-shell)'
 arch=('x86_64' 'aarch64')
-url='https://github.com/JorDunn/hlidskjalf'
+url='https://github.com/MidgardDesktop/hlidskjalf'
 license=('MIT OR Apache-2.0')
 # The package was called saola-panel. These three lines make this one take its
 # place: pacman offers to remove the old package when this one is installed.

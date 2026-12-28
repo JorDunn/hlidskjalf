@@ -3,12 +3,12 @@
 Hlidskjalf is the panel of Midgard, a Linux desktop environment built in Rust: the program
 and the package are `hlidskjalf`, and `midgard-panel` is a symlink alias. D-Bus names and
 the `[panel]` settings table use the function, never the program name. It is the first real
-consumer of the design-system crate [libmidgard](https://github.com/JorDunn/libmidgard), imported as
+consumer of the design-system crate [libmidgard](https://github.com/MidgardDesktop/libmidgard), imported as
 `midgard`. Target compositor: **niri** (wlr-layer-shell). Stack: stable iced 0.14 +
 iced_layershell 0.19.x + zbus 5.
 
 The design source of truth is the
-[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.4.0/design/MIDGARD-STYLE-GUIDE.md)
+[Midgard style guide](https://github.com/MidgardDesktop/libmidgard/blob/libmidgard-v2.4.0/design/MIDGARD-STYLE-GUIDE.md)
 — geometry, components, surfaces, motion, and the panel config sketch all come from it.
 The link is pinned to the same tag as the dependency: **update it with every pin bump.**
 One rule of this repo overrides the guide: Wi-Fi is iwd, not the NetworkManager the guide
