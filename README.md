@@ -118,6 +118,28 @@ A variable set to the empty string counts as unset. Every setting is optional.
 default. When you copy it into your config unchanged, nothing changes. Read it before you
 edit your own copy.
 
+### The settings page
+
+The panel ships a page file, [`contrib/pages/panel.toml`](contrib/pages/panel.toml), for
+[ivaldi](https://github.com/MidgardDesktop/ivaldi), the Midgard settings app. With an
+ivaldi that reads page files, you can change the `[panel]` settings in a window, and the
+running panel follows each change.
+
+The Arch package installs the file in `/usr/share/midgard/pages`. After `cargo install`,
+copy it there yourself, from the source checkout:
+
+```bash
+install -Dm644 contrib/pages/panel.toml ~/.local/share/midgard/pages/panel.toml
+```
+
+`cargo test` compares the page with the keys, values and defaults that the panel reads.
+To check the file against
+[the page file format](https://github.com/MidgardDesktop/ivaldi/blob/dev/docs/PAGE-FORMAT.md):
+
+```bash
+ivaldi check-page contrib/pages/panel.toml
+```
+
 ### Moving from `panel.toml`
 
 Older versions read `~/.config/saola/panel.toml` (and before that `panel.kdl`). The panel

@@ -1,0 +1,253 @@
+# The panel's settings page for ivaldi, the Midgard settings app, which draws it
+# from this file. The package installs it in /usr/share/midgard/pages.
+# Format: https://github.com/MidgardDesktop/ivaldi/blob/dev/docs/PAGE-FORMAT.md
+#
+# Keys, values and defaults are those of src/config.rs, and its tests compare the
+# two. Check the format with: ivaldi check-page contrib/pages/panel.toml
+
+schema = 1
+title = "Panel"
+table = "panel"
+help = "The status bar. A saved change applies while the panel runs."
+keywords = [
+    "bar", "status bar", "hlidskjalf", "layout", "islands", "modules", "clock",
+    "logo", "launcher", "window title", "padding", "height", "claude",
+    "antigravity",
+]
+
+[[section]]
+title = "Layout"
+
+[[section.control]]
+type = "choice"
+key = "style"
+label = "Style"
+help = "One bar across the screen, or three separate islands."
+default = "ledger"
+choices = [
+    { value = "ledger", label = "Ledger" },
+    { value = "islands", label = "Islands" },
+]
+
+[[section.control]]
+type = "choice"
+key = "edge"
+label = "Screen edge"
+default = "top"
+choices = [
+    { value = "top", label = "Top" },
+    { value = "bottom", label = "Bottom" },
+]
+
+[[section.control]]
+type = "decimal"
+key = "height"
+label = "Height"
+help = """\
+    The height of the bar, or of each island. Type a number: on an empty field \
+    the buttons start at 1."""
+unit = "px"
+min = 1
+step = 1
+unset-label = "Set by the theme"
+
+[[section]]
+title = "Space around the panel"
+help = """\
+    Space outside the bar or the row of islands. Tiled windows start after it. \
+    Type a number: on an empty field the buttons count from 0."""
+
+[[section.control]]
+type = "decimal"
+key = "padding-top"
+label = "Top padding"
+unit = "px"
+min = 0
+step = 1
+unset-label = "Set by the theme"
+
+[[section.control]]
+type = "decimal"
+key = "padding-right"
+label = "Right padding"
+unit = "px"
+min = 0
+step = 1
+unset-label = "Set by the theme"
+
+[[section.control]]
+type = "decimal"
+key = "padding-bottom"
+label = "Bottom padding"
+unit = "px"
+min = 0
+step = 1
+unset-label = "Set by the theme"
+
+[[section.control]]
+type = "decimal"
+key = "padding-left"
+label = "Left padding"
+unit = "px"
+min = 0
+step = 1
+unset-label = "Set by the theme"
+
+[[section]]
+title = "Modules"
+help = """\
+    The AI sessions share one island, and Claude Code and Antigravity choose \
+    which of them it shows. In the right list the order of the AI island, the \
+    tray and the notifications is fixed."""
+
+[[section.control]]
+type = "list"
+key = "left"
+label = "Left"
+default = ["mark", "window-title"]
+choices = [
+    { value = "mark", label = "Logo" },
+    { value = "window-title", label = "Window title" },
+    { value = "mpris", label = "Media" },
+    { value = "clock", label = "Clock" },
+    { value = "niri-columns", label = "Column strip" },
+    { value = "volume", label = "Volume" },
+    { value = "network", label = "Wi-Fi" },
+    { value = "bluetooth", label = "Bluetooth" },
+    { value = "battery", label = "Battery" },
+    { value = "claude", label = "Claude Code sessions" },
+    { value = "antigravity", label = "Antigravity sessions" },
+    { value = "tray", label = "Tray" },
+    { value = "notifications", label = "Notifications" },
+]
+
+[[section.control]]
+type = "list"
+key = "center"
+label = "Center"
+default = ["clock", "niri-columns"]
+choices = [
+    { value = "mark", label = "Logo" },
+    { value = "window-title", label = "Window title" },
+    { value = "mpris", label = "Media" },
+    { value = "clock", label = "Clock" },
+    { value = "niri-columns", label = "Column strip" },
+    { value = "volume", label = "Volume" },
+    { value = "network", label = "Wi-Fi" },
+    { value = "bluetooth", label = "Bluetooth" },
+    { value = "battery", label = "Battery" },
+    { value = "claude", label = "Claude Code sessions" },
+    { value = "antigravity", label = "Antigravity sessions" },
+    { value = "tray", label = "Tray" },
+    { value = "notifications", label = "Notifications" },
+]
+
+[[section.control]]
+type = "list"
+key = "right"
+label = "Right"
+default = ["mpris", "volume", "network", "bluetooth", "battery", "claude", "antigravity", "tray", "notifications"]
+choices = [
+    { value = "mark", label = "Logo" },
+    { value = "window-title", label = "Window title" },
+    { value = "mpris", label = "Media" },
+    { value = "clock", label = "Clock" },
+    { value = "niri-columns", label = "Column strip" },
+    { value = "volume", label = "Volume" },
+    { value = "network", label = "Wi-Fi" },
+    { value = "bluetooth", label = "Bluetooth" },
+    { value = "battery", label = "Battery" },
+    { value = "claude", label = "Claude Code sessions" },
+    { value = "antigravity", label = "Antigravity sessions" },
+    { value = "tray", label = "Tray" },
+    { value = "notifications", label = "Notifications" },
+]
+
+[[section]]
+title = "Logo"
+
+[[section.control]]
+type = "choice"
+key = "mark"
+label = "Logo"
+help = "For your own image, type file: and the path of an SVG file, such as file:~/logo.svg."
+default = "builtin:mannaz"
+custom = true
+choices = [
+    { value = "builtin:mannaz", label = "Mannaz rune" },
+    { value = "builtin:mannaz-plain", label = "Mannaz rune without the gap" },
+    { value = "builtin:horns", label = "Horns" },
+    { value = "builtin:notch", label = "Notch" },
+    { value = "none", label = "No logo" },
+]
+
+[[section.control]]
+type = "text"
+key = "launcher"
+label = "Launcher command"
+help = """\
+    Runs when you click the logo. The program and its arguments, separated by \
+    spaces, without shell quoting. Type none to make the logo do nothing."""
+default = "fuzzel"
+
+[[section]]
+title = "Window title"
+
+[[section.control]]
+type = "integer"
+key = "window-title.max-chars"
+label = "Longest window title"
+help = "A longer title is cut, or scrolls."
+unit = "characters"
+min = 1
+default = 50
+
+[[section.control]]
+type = "choice"
+key = "window-title.overflow"
+label = "A title that is too long"
+default = "truncate"
+choices = [
+    { value = "truncate", label = "Cut it off" },
+    { value = "marquee", label = "Scroll it back and forth" },
+]
+
+[[section]]
+title = "AI sessions"
+
+[[section.control]]
+type = "choice"
+key = "claude-icon"
+label = "Claude Code icon"
+default = "anthropic"
+choices = [
+    { value = "anthropic", label = "Anthropic" },
+    { value = "claude-code", label = "Claude Code" },
+]
+
+[[section.control]]
+type = "choice"
+key = "ai-style"
+label = "Session status"
+help = "How an icon shows what its session is doing."
+default = "tint"
+choices = [
+    { value = "tint", label = "Colored icon" },
+    { value = "badge", label = "Status dot" },
+    { value = "tile", label = "Filled tile" },
+]
+
+[[section]]
+title = "Columns"
+
+[[section.control]]
+type = "choice"
+key = "strip-style"
+label = "Column strip"
+help = "The shape of the braid that shows the niri columns."
+default = "knotwork"
+choices = [
+    { value = "knotwork", label = "Knotwork" },
+    { value = "twist", label = "Twist" },
+    { value = "beard", label = "Beard" },
+]

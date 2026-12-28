@@ -51,6 +51,8 @@ package() {
   install -Dm644 contrib/systemd/midgard-panel.service \
     "$pkgdir/usr/lib/systemd/user/midgard-panel.service"
   install -Dm644 examples/config.toml "$pkgdir/usr/share/doc/$pkgname/config.toml"
+  # The settings page that ivaldi, the Midgard settings app, draws.
+  install -Dm644 contrib/pages/panel.toml "$pkgdir/usr/share/midgard/pages/panel.toml"
   # The scripts that feed the AI island. Users point their own agent settings at
   # them (see the example files); the package never edits a home directory.
   local agent
