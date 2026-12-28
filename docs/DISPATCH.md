@@ -5,9 +5,9 @@ lives in the `github-orchestrator` skill; keep only this repo's facts here.
 
 ## Board
 
--   Owner: JorDunn
--   Project: 2
--   Repo: JorDunn/hlidskjalf
+-   Owner: MidgardDesktop
+-   Project: 1
+-   Repo: MidgardDesktop/hlidskjalf
 -   Promotion: epic
 -   Waiting: #5
 
@@ -80,7 +80,7 @@ slot as usual.
 
 | Repo                 | Path                      | Worked by     |
 | -------------------- | ------------------------- | ------------- |
-| `JorDunn/libmidgard` | `~/Developer/saola-theme` | `saola-theme` |
+| `MidgardDesktop/libmidgard` | `~/Developer/saola-theme` | `saola-theme` |
 
 ## Release notes
 

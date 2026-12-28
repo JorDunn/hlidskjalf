@@ -14,7 +14,7 @@
 
 [Unit]
 Description=Midgard panel (hlidskjalf) — status bar for the Midgard desktop
-Documentation=https://github.com/JorDunn/hlidskjalf
+Documentation=https://github.com/MidgardDesktop/hlidskjalf
 PartOf=graphical-session.target
 After=graphical-session.target
 ConditionEnvironment=WAYLAND_DISPLAY
