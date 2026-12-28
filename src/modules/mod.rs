@@ -70,6 +70,10 @@
 //! conditionally rather than overwriting whatever the hooks last set. Read
 //! that module's `fold` before touching either agent's fold.
 //!
+//! `agent_process.rs` is not a bar module either: it is the part both listeners
+//! share, which waits for an agent's process to exit (a pidfd, so a signal and
+//! not a poll) and thereby notices sessions that end without saying so.
+//!
 //! `agents.rs` is where the two meet, and only on screen: `claude.rs` and
 //! `antigravity.rs` listen and have no view, and `agents.rs` draws the
 //! sessions of both in one AI island and has no signal source. It is the one
@@ -134,6 +138,7 @@
 //! read its doc comment's table before assuming any other module's single
 //! source of truth generalises.
 
+pub mod agent_process;
 pub mod agents;
 pub mod antigravity;
 pub mod battery;

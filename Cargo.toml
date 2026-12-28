@@ -15,14 +15,14 @@ license = "MIT OR Apache-2.0"
 # reports every later change of theme file, theme selection or system light or
 # dark mode. It also turns on iced's `tokio` feature, which the panel already
 # uses.
-libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.4.0", version = "2.4.0", features = ["live"] }
+libmidgard = { git = "https://github.com/MidgardDesktop/libmidgard", tag = "libmidgard-v2.4.0", version = "2.4.0", features = ["live"] }
 # The settings file all Midgard apps share, `~/.config/midgard/config.toml`:
 # finding it, reading the `[panel]` table out of it, and (feature `watch`)
 # following it while the panel runs. Same repo and **always the same tag** as
 # the line above: with two different tags, cargo builds `midgard-theme` twice.
 # The `state` feature stays off; it compiles SQLite, and the panel keeps no
 # history.
-midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.4.0", version = "2.4.0", features = ["watch"] }
+midgard-config = { git = "https://github.com/MidgardDesktop/libmidgard", tag = "libmidgard-v2.4.0", version = "2.4.0", features = ["watch"] }
 iced_layershell = "0.19"
 # `svg` pulls in `resvg` (via `iced_tiny_skia`) for rasterizing the Lucide
 # icon assets embedded in `src/icons.rs` — see that module for the tinting
@@ -79,7 +79,8 @@ niri-ipc = "=26.4.0"
 # derives serde impls but deliberately does no I/O of its own beyond a
 # *blocking* helper we can't use, so the panel owns the (de)serialization.
 serde_json = "1"
-# Async Unix-socket I/O for the niri worker.
+# Async Unix-socket I/O for the niri worker, and `AsyncFd` (also under `net`) to
+# wait for an agent's process in `src/modules/agent_process.rs`.
 #
 # Teaching note (why a direct tokio dependency is *not* a second runtime):
 # handoff 4's "no direct tokio" note guarded against pulling in a second
@@ -132,9 +133,11 @@ serde = { version = "1", features = ["derive"] }
 # on the fd directly (see `libc` below). See `src/modules/brightness.rs` for the
 # thread-bridge pattern this dependency is wrapped in.
 udev = "0.9.3"
-# Named only so `src/modules/brightness.rs` can call `libc::poll` to block on
+# Named for two calls that nothing already in the tree wraps. The first is
+# `pidfd_open(2)`, with which `src/modules/agent_process.rs` waits for an agent's
+# process. The second is `libc::poll`, so `src/modules/brightness.rs` can block on
 # the udev monitor's non-blocking fd — libudev's own documentation prescribes
-# exactly that, and nothing already in the tree wraps a bare "wait on one fd".
+# exactly that.
 # `libc` was already a transitive dependency several times over (udev, tokio and
 # zbus all pull it in); like the `serde` line above, this adds a *name* rather
 # than new code in the binary.

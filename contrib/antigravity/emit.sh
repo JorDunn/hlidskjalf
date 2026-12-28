@@ -3,8 +3,8 @@
 # bus schema (see src/modules/antigravity.rs for the listening half).
 #
 # Wired in as an agy hook `command` (see hooks.json.example in this
-# directory), this script fires one `StatusChanged` broadcast signal on the
-# *session* bus and exits — it holds nothing open, owns no bus name, and is
+# directory), this script fires a `StatusChanged` broadcast signal (and a
+# `ProcessChanged` before it) on the *session* bus and exits — it holds nothing open, owns no bus name, and is
 # not a daemon. Same shape as contrib/claude-code/emit.sh, its structural
 # model, but agy's hook contract differs from Claude Code's in ways that
 # change real lines of this script, not just its comments:
@@ -65,7 +65,12 @@
 # ANTIGRAVITY_PATH/ANTIGRAVITY_INTERFACE/STATUS_MEMBER constants):
 #   session bus, path /io/nodetwo/Midgard/Antigravity1,
 #   interface io.nodetwo.Midgard.Antigravity1,
-#   signal StatusChanged(conversation_id: s, status: s, transcript_path: s).
+#   signal StatusChanged(conversation_id: s, status: s, transcript_path: s),
+#   signal ProcessChanged(conversation_id: s, pid: u, started: t) — the process
+#     the conversation runs in, sent before each status except `ended`, and not
+#     at all when this script is not sure which process that is. agy has no
+#     session-end hook, so this is how the panel learns that a conversation is
+#     over. An older panel skips it.
 #
 # `transcript_path` is the hook payload's own `transcriptPath` field — agy
 # writes this unconditionally to
@@ -85,6 +90,45 @@ set -uo pipefail
 # inside a pipeline into a surprise.
 
 STATUS="${1:?usage: emit.sh <working|attention|done|idle|seen|ended>}"
+
+# --- which process runs this session --------------------------------------
+#
+# Prints "PID START" of the agent this script runs under, or nothing. The panel
+# waits for that process, so the session leaves the bar when the agent is gone,
+# however it ended (src/modules/agent_process.rs).
+#
+# $PPID will not do: the agent runs this command through a shell, and a command
+# line with more than one command keeps that shell in between. It exits at once,
+# and the panel would drop a live session. So walk up to the nearest process with
+# the agent's name. $2 is a PID that also counts, for an agent that tells its own.
+# A nested agent is the nearest one, so it wins over the agent around it. Only a
+# nested agent with another name that does not tell its PID is missed: then this
+# names the agent around it, and the session stays until that one exits.
+#
+# START is the start time from /proc/PID/stat; the two together stay unique when
+# the kernel reuses a PID. Inside a container a PID means nothing to the panel,
+# which is what the namespace test is for (that number is a kernel constant).
+#
+# The same function is in the other emitters; the panel's tests compare them.
+agent_process() {
+    local name="$1" told="${2:-}" pid="$PPID" stat="" comm="" fields=()
+    [[ "$(readlink /proc/self/ns/pid 2>/dev/null)" == "pid:[4026531836]" ]] || return 0
+    while [[ "$pid" =~ ^[0-9]+$ ]] && ((pid > 1)); do
+        { stat="$(<"/proc/$pid/stat")"; } 2>/dev/null || return 0
+        # "PID (NAME) STATE PPID ...": NAME may itself hold spaces and brackets.
+        comm="${stat#*\(}"
+        comm="${comm%\)*}"
+        read -r -a fields <<<"${stat##*\) }"
+        if [[ "$comm" == "$name" || "$pid" == "$told" ]]; then
+            printf '%s %s' "$pid" "${fields[19]}"
+            return 0
+        fi
+        pid="${fields[1]}"
+    done
+}
+
+# First of all, before anything that takes time: the agent may be about to exit.
+read -r AGENT_PID AGENT_START <<<"$(agent_process agy)" || true
 
 # --- reading the hook payload ------------------------------------------
 #
@@ -153,6 +197,13 @@ else
     # headless/non-graphical invocation, a stripped-down container) `busctl`
     # fails — swallowed here for the same "don't disrupt agy over a missing
     # status pill" reason as the missing-id case above.
+    #
+    # The process goes first, so that a resumed conversation is known to live
+    # again before its status arrives. One that ends needs no process.
+    if [[ "$STATUS" != "ended" && -n "$AGENT_PID" && -n "$AGENT_START" ]]; then
+        busctl --user emit /io/nodetwo/Midgard/Antigravity1 io.nodetwo.Midgard.Antigravity1 ProcessChanged sut \
+            "$CONVERSATION_ID" "$AGENT_PID" "$AGENT_START" || true
+    fi
     busctl --user emit /io/nodetwo/Midgard/Antigravity1 io.nodetwo.Midgard.Antigravity1 StatusChanged sss \
         "$CONVERSATION_ID" "$STATUS" "$TRANSCRIPT" || true
 fi

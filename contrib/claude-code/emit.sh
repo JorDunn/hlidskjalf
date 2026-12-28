@@ -3,11 +3,11 @@
 # bus schema (see src/modules/claude.rs for the listening half).
 #
 # Wired in as a Claude Code hook `command` (see settings.hooks.json.example
-# in this directory), this script fires one `StatusChanged` broadcast signal
-# on the *session* bus and exits — it holds nothing open, owns no bus name,
-# and is not a daemon. Nothing runs between hook events; there is no process
-# for the panel to lose track of, only a signal that either arrives or
-# doesn't (see claude.rs's module doc comment for why the panel side treats
+# in this directory), this script fires a `StatusChanged` broadcast signal
+# (and a `ProcessChanged` before it) on the *session* bus and exits — it holds
+# nothing open, owns no bus name, and is not a daemon. Nothing runs between hook events; there is no process
+# for the panel to lose track of, only signals that either arrive or
+# don't (see claude.rs's module doc comment for why the panel side treats
 # "no signal yet" as its normal quiet state rather than an error).
 #
 # Usage (from a Claude Code hook command):
@@ -58,14 +58,19 @@
 # CLAUDE_CODE_PATH/CLAUDE_CODE_INTERFACE/STATUS_MEMBER constants):
 #   session bus, path /io/nodetwo/Midgard/ClaudeCode1,
 #   interface io.nodetwo.Midgard.ClaudeCode1,
-#   signal StatusChanged(session_id: s, status: s, transcript_path: s).
+#   signal StatusChanged(session_id: s, status: s, transcript_path: s),
+#   signal ProcessChanged(session_id: s, pid: u, started: t) — the process the
+#     session runs in, sent before each status except `ended`, and not at all
+#     when this script is not sure which process that is. An older panel skips
+#     it, and the panel works without it: the session then stays on the bar
+#     until `ended`.
 #
 # Update this script and the panel at the same time. These are broadcast
 # signals: if the two use different bus names, the panel shows nothing and
 # neither side reports an error. A setup that runs this script straight from
 # a checkout changes as soon as the checkout is updated.
 #
-# The same interface carries a second signal, UsageChanged (the account's
+# The same interface carries another signal, UsageChanged (the account's
 # rate-limit gauges, 2026-08-01) — emitted by statusline.sh in this
 # directory, not by this script: only Claude Code's statusLine command ever
 # receives the rate-limit numbers, so that's where they enter the bus.
@@ -81,6 +86,47 @@
 set -euo pipefail
 
 STATUS="${1:?usage: emit.sh <working|subagent|subagent-done|attention|done|idle|ended>}"
+
+# --- which process runs this session --------------------------------------
+#
+# Prints "PID START" of the agent this script runs under, or nothing. The panel
+# waits for that process, so the session leaves the bar when the agent is gone,
+# however it ended (src/modules/agent_process.rs).
+#
+# $PPID will not do: the agent runs this command through a shell, and a command
+# line with more than one command keeps that shell in between. It exits at once,
+# and the panel would drop a live session. So walk up to the nearest process with
+# the agent's name. $2 is a PID that also counts, for an agent that tells its own.
+# A nested agent is the nearest one, so it wins over the agent around it. Only a
+# nested agent with another name that does not tell its PID is missed: then this
+# names the agent around it, and the session stays until that one exits.
+#
+# START is the start time from /proc/PID/stat; the two together stay unique when
+# the kernel reuses a PID. Inside a container a PID means nothing to the panel,
+# which is what the namespace test is for (that number is a kernel constant).
+#
+# The same function is in the other emitters; the panel's tests compare them.
+agent_process() {
+    local name="$1" told="${2:-}" pid="$PPID" stat="" comm="" fields=()
+    [[ "$(readlink /proc/self/ns/pid 2>/dev/null)" == "pid:[4026531836]" ]] || return 0
+    while [[ "$pid" =~ ^[0-9]+$ ]] && ((pid > 1)); do
+        { stat="$(<"/proc/$pid/stat")"; } 2>/dev/null || return 0
+        # "PID (NAME) STATE PPID ...": NAME may itself hold spaces and brackets.
+        comm="${stat#*\(}"
+        comm="${comm%\)*}"
+        read -r -a fields <<<"${stat##*\) }"
+        if [[ "$comm" == "$name" || "$pid" == "$told" ]]; then
+            printf '%s %s' "$pid" "${fields[19]}"
+            return 0
+        fi
+        pid="${fields[1]}"
+    done
+}
+
+# First of all, before anything that takes time: the agent may be about to exit.
+# CLAUDE_PID is Claude Code's own PID, which it sets for its hooks. A Claude Code
+# started by its versioned path is named after that version, so only this finds it.
+read -r AGENT_PID AGENT_START <<<"$(agent_process claude "${CLAUDE_PID:-}")" || true
 
 # --- reading the hook payload ------------------------------------------
 #
@@ -148,5 +194,12 @@ fi
 # invocation, a stripped-down container) `busctl` fails — swallowed here
 # for the same "don't disrupt Claude Code over a missing status pill"
 # reason as the missing-session-id case above.
+#
+# The process goes first, so that a resumed session is known to live again before
+# its status arrives. A session that ends needs no process.
+if [[ "$STATUS" != "ended" && -n "$AGENT_PID" && -n "$AGENT_START" ]]; then
+    busctl --user emit /io/nodetwo/Midgard/ClaudeCode1 io.nodetwo.Midgard.ClaudeCode1 ProcessChanged sut \
+        "$SESSION_ID" "$AGENT_PID" "$AGENT_START" || true
+fi
 busctl --user emit /io/nodetwo/Midgard/ClaudeCode1 io.nodetwo.Midgard.ClaudeCode1 StatusChanged sss \
     "$SESSION_ID" "$STATUS" "$TRANSCRIPT" || true

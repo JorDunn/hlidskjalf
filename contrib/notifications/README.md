@@ -2,7 +2,7 @@
 
 This file is a pointer, not a copy. The full, frozen wire contract for
 `io.nodetwo.Midgard.Notifications1` lives in a separate repository. Read it here:
-[`saola-notifications`'s `contrib/notifications/README.md`](https://github.com/JorDunn/saola-notifications/blob/main/contrib/notifications/README.md).
+[`saola-notifications`'s `contrib/notifications/README.md`](https://github.com/MidgardDesktop/ratatoskr/blob/main/contrib/notifications/README.md).
 That file gives the bus name, the object path, and the full method and
 property table. This file does not copy that table. A second copy
 would drift from the real one over time.
@@ -94,7 +94,7 @@ systemctl --user start saola-notifications   # bell returns, with no panel resta
   the module's own doc comment repeats the frozen contract's exact
   fields, and gives the full design-language reasoning behind each
   rule above.
-- [`saola-notifications`'s `contrib/notifications/README.md`](https://github.com/JorDunn/saola-notifications/blob/main/contrib/notifications/README.md) —
+- [`saola-notifications`'s `contrib/notifications/README.md`](https://github.com/MidgardDesktop/ratatoskr/blob/main/contrib/notifications/README.md) —
   the one canonical contract file. Ask before you treat anything here
   as an override of that file. This file only restates the panel's own
   behavior.

@@ -45,6 +45,12 @@ installed.
   vocabulary: `working | attention | done | idle | seen | ended` (plus
   `subagent` / `subagent-done`, kept for forward compatibility — nothing
   emits them today because agy has no subagent hook events).
+- `ProcessChanged(conversation_id: s, pid: u, started: t)` — the agy process the
+  conversation runs in, and its start time (field 22 of `/proc/<pid>/stat`, so
+  that a reused PID is not mistaken for it). Both scripts send it before each
+  status. The panel waits for that process to exit and then removes the
+  conversation. A script that is not sure of the process does not send it, and an
+  older panel skips it.
 - `UsageChanged(gemini_weekly_pct: d, gemini_weekly_resets_at: t,
   threep_weekly_pct: d, threep_weekly_resets_at: t)` — account-wide quota,
   emitted by `statusline.sh`. **Both windows are weekly** — the earlier
@@ -66,32 +72,61 @@ installed.
   transcript read (agy's `transcript.jsonl` carries no `usage` object at
   all — see `src/modules/antigravity.rs`'s `UsageTarget` doc comment).
 
-## Install steps (what's ready today)
+## Install steps
 
-1. Copy `hooks.json.example` to `~/.gemini/config/hooks.json` (applies to
-   every agy workspace) **or** `<workspace>/.agents/hooks.json` (that
-   workspace only) — **not** `~/.gemini/antigravity-cli/settings.json`; agy
-   hooks are a wholly separate file from agy settings. Strip the `//`-keyed
-   comment fields first (they are valid JSON but not part of agy's schema).
-   Fill in the real absolute path to `emit.sh` if this repo isn't checked
-   out at `~/Developer/hlidskjalf` (a checkout cloned before the rename is
-   usually still `~/Developer/saola-panel`).
-2. `chmod +x contrib/antigravity/emit.sh contrib/antigravity/statusline.sh`
-   (already done in this checkout — verify both survived if you copy the
-   files elsewhere).
-3. Confirm `busctl --user` reaches your session bus (`busctl --user list`
-   should not error) — same prerequisite as the Claude Code half.
-4. Install `settings.json.example`'s `statusLine.command` into
-   `~/.gemini/antigravity-cli/settings.json` (see that file's own header for
-   the full merge steps) to get the quota gauges and the continuous
-   `agent_state`-driven status updates. Wiring only `hooks.json.example`
-   still works on its own — that alone gets `working`/`done`/`attention`
-   from hooks, just without `UsageChanged`/`TokensChanged` or the
-   `agent_state`-driven `seen`/`idle`/`attention` updates between hook
-   events.
+The Arch package installs the scripts in `/usr/lib/hlidskjalf/antigravity/` and the two
+examples in `/usr/share/doc/hlidskjalf/antigravity/`.
 
-None of this repo's tooling ever writes under `~/.gemini/` — every install
-step above is manual, same posture as `contrib/claude-code/`'s.
+1. Install `jq` (`sudo pacman -S jq`). Without it, `statusline.sh` sends nothing, so there
+   is no usage data. `emit.sh` works without it.
+2. Add the hooks. If you have no hooks file, copy `hooks.json.example` to
+   `~/.gemini/config/hooks.json` (all workspaces) or `<workspace>/.agents/hooks.json`
+   (one workspace). If you have one, copy the `"hlidskjalf-antigravity"` key into it.
+   If you copied an earlier version of the example, first remove its keys `//`,
+   `//why-not-pretooluse-posttooluse`, `name`, `enabled` and `hooks` from the top level of
+   your file, or agy still refuses the whole file. If the file holds nothing else, replace
+   it with the new example.
+   Hooks do **not** go in `~/.gemini/antigravity-cli/settings.json`.
+3. Add the status line. From `settings.json.example`, merge only the `statusLine` key into
+   `~/.gemini/antigravity-cli/settings.json`. The example also runs
+   `$HOME/.gemini/antigravity-cli/statusline.sh`. Put your own status line command there,
+   or, if you have none, set `command` to
+   `/usr/lib/hlidskjalf/antigravity/statusline.sh` alone.
+
+To use the scripts from a source checkout, take the files from `contrib/antigravity/` and
+replace `/usr/lib/hlidskjalf` in each command with the path of your checkout's `contrib`
+directory.
+
+The hooks alone give `working`, `done` and `attention`. The status line adds the quota
+gauges, the token counts and status updates between hook events. `busctl --user list`
+must work, as for the Claude Code scripts.
+
+Hooks or a status line that point to a directory that you moved or removed stop updating
+the island, and the panel shows no error. Change the paths then. After an upgrade, restart
+the panel: an ended session leaves the bar only when the scripts and the panel are both
+new.
+
+The package and the repo's tools never write under `~/.gemini/`.
+
+## The hooks file
+
+agy's hooks have their own file and their own shape. Each top-level key is a hook name. It
+maps to an object with `enabled` and the event names. `PreInvocation` and `Stop` hold a
+flat list of `{ "type", "command" }` entries. `PreToolUse` and `PostToolUse` use another
+form, a `matcher` with its own `hooks` list. agy also documents a `timeout` in seconds for
+an entry (default 30). See <https://antigravity.google/docs/hooks>.
+
+The file holds no comments. agy 1.2.2 reads every top-level key as a hook, so it refuses
+the whole file for a `//` list of comments or for a plain `name` string.
+
+- `PreInvocation` runs `emit.sh working`.
+- `Stop` runs `emit.sh done`. When the payload has a non-empty `error` field, `emit.sh`
+  sends `attention` instead. Do not add a second `Stop` entry for this: the script
+  already reads the field.
+- `PreToolUse` is left out on purpose. Its answer must carry a `decision`, which takes
+  part in agy's tool permissions, and a status script has no basis for one. Read agy's
+  decision contract before you add it.
+- `PostToolUse` is left out because it tells the panel nothing that `Stop` does not.
 
 ## A real bug in Jordan's existing agy statusline (found during stage 24, worth fixing regardless of stage 24b)
 
@@ -163,15 +198,19 @@ and this repo's tooling never writes under `~/.gemini/`) — flagged here so
 he can fix it himself, with the real bucket keys and field names now in
 hand.
 
-## Known limitation: no session-end event
+## No session-end event
 
 agy's five hook events (`PreToolUse`, `PostToolUse`, `PreInvocation`,
 `PostInvocation`, `Stop`) include nothing equivalent to Claude Code's
 `SessionEnd`. `emit.sh ended` exists and works (a hand-rolled wrapper could
-call it), but nothing agy fires today ever does — so, unlike Claude Code,
-where a stale session is an edge case, an Antigravity session **normally**
-lingers until the panel restarts, even for conversations long finished. This
-is accepted, not a bug to fix here (Jordan, 2026-08-14) — see
-`src/modules/antigravity.rs`'s module doc comment for the full reasoning
-against adding a TTL sweep (it would require a timer, which is the poll
-CLAUDE.md forbids).
+call it), but nothing agy fires ever does. The panel therefore goes by the agy
+process (`ProcessChanged` above): when it exits or is killed, its conversations
+leave the bar.
+
+What still lingers:
+
+- A conversation that you leave for another one in the same agy stays until that
+  agy exits, because nothing says that it is over.
+- A conversation stays until the panel restarts when the scripts are older than
+  `ProcessChanged`, or run inside a container, where a PID means nothing to the
+  panel.

@@ -11,7 +11,7 @@ pkgver=@PKGVER@
 pkgrel=1
 pkgdesc='Hlidskjalf, the status bar for the Midgard desktop environment (niri, wlr-layer-shell)'
 arch=('x86_64' 'aarch64')
-url='https://github.com/JorDunn/hlidskjalf'
+url='https://github.com/MidgardDesktop/hlidskjalf'
 license=('MIT OR Apache-2.0')
 # The package was called saola-panel. These three lines make this one take its
 # place: pacman offers to remove the old package when this one is installed.
@@ -19,6 +19,8 @@ replaces=('saola-panel')
 conflicts=('saola-panel')
 provides=("saola-panel=$pkgver")
 depends=('gcc-libs' 'glibc' 'libpulse' 'libxkbcommon' 'systemd-libs' 'wayland' 'vulkan-icd-loader')
+# The emit.sh hook scripts work without jq; the statusline scripts do not.
+optdepends=('jq: usage, quota and token readouts from the Claude Code and Antigravity status line scripts, which send nothing without it')
 # git: the libmidgard dependency is a git dependency (pinned to a release
 # tag in Cargo.toml), so `cargo fetch` needs git available.
 makedepends=('cargo' 'git')
@@ -49,6 +51,19 @@ package() {
   install -Dm644 contrib/systemd/midgard-panel.service \
     "$pkgdir/usr/lib/systemd/user/midgard-panel.service"
   install -Dm644 examples/config.toml "$pkgdir/usr/share/doc/$pkgname/config.toml"
+  # The settings page that ivaldi, the Midgard settings app, draws.
+  install -Dm644 contrib/pages/panel.toml "$pkgdir/usr/share/midgard/pages/panel.toml"
+  # The scripts that feed the AI island. Users point their own agent settings at
+  # them (see the example files); the package never edits a home directory.
+  local agent
+  for agent in claude-code antigravity; do
+    install -Dm755 -t "$pkgdir/usr/lib/$pkgname/$agent" \
+      "contrib/$agent/emit.sh" "contrib/$agent/statusline.sh"
+  done
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname/claude-code" \
+    contrib/claude-code/settings.hooks.json.example
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname/antigravity" \
+    contrib/antigravity/hooks.json.example contrib/antigravity/settings.json.example
   install -Dm644 LICENSE-MIT "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
   install -Dm644 LICENSE-APACHE "$pkgdir/usr/share/licenses/$pkgname/LICENSE-APACHE"
 }

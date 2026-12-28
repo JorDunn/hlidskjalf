@@ -2252,7 +2252,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 [[package]]
 name = "libmidgard"
 version = "2.4.0"
-source = "git+https://github.com/JorDunn/libmidgard?tag=libmidgard-v2.4.0#188b77f16019343c2256e68fa4c6958578fe12f3"
+source = "git+https://github.com/MidgardDesktop/libmidgard?tag=libmidgard-v2.4.0#188b77f16019343c2256e68fa4c6958578fe12f3"
 dependencies = [
  "futures-core",
  "iced",
@@ -2512,7 +2512,7 @@ dependencies = [
 [[package]]
 name = "midgard-config"
 version = "2.4.0"
-source = "git+https://github.com/JorDunn/libmidgard?tag=libmidgard-v2.4.0#188b77f16019343c2256e68fa4c6958578fe12f3"
+source = "git+https://github.com/MidgardDesktop/libmidgard?tag=libmidgard-v2.4.0#188b77f16019343c2256e68fa4c6958578fe12f3"
 dependencies = [
  "inotify",
  "midgard-theme",
@@ -2525,7 +2525,7 @@ dependencies = [
 [[package]]
 name = "midgard-theme"
 version = "2.4.0"
-source = "git+https://github.com/JorDunn/libmidgard?tag=libmidgard-v2.4.0#188b77f16019343c2256e68fa4c6958578fe12f3"
+source = "git+https://github.com/MidgardDesktop/libmidgard?tag=libmidgard-v2.4.0#188b77f16019343c2256e68fa4c6958578fe12f3"
 dependencies = [
  "serde",
  "thiserror 2.0.19",

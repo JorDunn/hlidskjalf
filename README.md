@@ -2,7 +2,7 @@
 
 Hlidskjalf is the panel of **Midgard**, a Linux desktop environment written in Rust,
 targeting the **niri** Wayland compositor via wlr-layer-shell. It is themed entirely from
-[libmidgard](https://github.com/JorDunn/libmidgard) — the one place the Midgard look is
+[libmidgard](https://github.com/MidgardDesktop/libmidgard) — the one place the Midgard look is
 defined; this panel hardcodes no color or size of its own. Its command and package name
 is `hlidskjalf`; `midgard-panel` is an alias for the command. Releases up to 0.3.0 were
 called `saola-panel`; see [Coming from saola-panel](#coming-from-saola-panel).
@@ -118,6 +118,28 @@ A variable set to the empty string counts as unset. Every setting is optional.
 default. When you copy it into your config unchanged, nothing changes. Read it before you
 edit your own copy.
 
+### The settings page
+
+The panel ships a page file, [`contrib/pages/panel.toml`](contrib/pages/panel.toml), for
+[ivaldi](https://github.com/MidgardDesktop/ivaldi), the Midgard settings app. With an
+ivaldi that reads page files, you can change the `[panel]` settings in a window, and the
+running panel follows each change.
+
+The Arch package installs the file in `/usr/share/midgard/pages`. After `cargo install`,
+copy it there yourself, from the source checkout:
+
+```bash
+install -Dm644 contrib/pages/panel.toml ~/.local/share/midgard/pages/panel.toml
+```
+
+`cargo test` compares the page with the keys, values and defaults that the panel reads.
+To check the file against
+[the page file format](https://github.com/MidgardDesktop/ivaldi/blob/dev/docs/PAGE-FORMAT.md):
+
+```bash
+ivaldi check-page contrib/pages/panel.toml
+```
+
 ### Moving from `panel.toml`
 
 Older versions read `~/.config/saola/panel.toml` (and before that `panel.kdl`). The panel
@@ -185,8 +207,9 @@ value.
 
 The panel shows your Claude Code and Antigravity sessions in one island, or in one group
 in ledger style. Each open session is one icon: first the Claude Code sessions, then the
-Antigravity ones, each in the order they started to report. Without sessions there is no
-island. Sessions that are working, or have subagents at work, fade in and out together.
+Antigravity ones, each in the order they started to report. An icon goes away when its
+session ends, also when the agent was killed. Without sessions there is no island. Sessions
+that are working, or have subagents at work, fade in and out together.
 
 `ai-style` sets how an icon shows what its session is doing:
 
@@ -287,7 +310,7 @@ Then set `theme = "my-classic"` in `theme.toml`. A few Classic values, such as t
 shade of an ivory control, are fixed hex colors and do not follow `[palette]`. A theme
 that does not load is reported on stderr, and the panel keeps its current theme (Index at
 start-up). The style guide
-([§10](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.4.0/design/MIDGARD-STYLE-GUIDE.md#10-configuration)) describes the file format.
+([§10](https://github.com/MidgardDesktop/libmidgard/blob/libmidgard-v2.4.0/design/MIDGARD-STYLE-GUIDE.md#10-configuration)) describes the file format.
 
 ## Modules
 
@@ -315,34 +338,42 @@ bar modules' own state (`Volume`, `Media`, the tray registry) directly; see
 
 ## Claude Code integration
 
-The [AI island](#the-ai-island) tracks Claude Code sessions via a small broadcast-signal protocol, not by watching Claude
-Code's own process or files:
+The [AI island](#the-ai-island) tracks Claude Code sessions. It does not watch Claude
+Code's process to find them. Claude Code tells the panel, through two scripts that you
+name in its settings.
 
-- **Bus**: session bus · **path** `/io/nodetwo/Midgard/ClaudeCode1` · **interface**
-  `io.nodetwo.Midgard.ClaudeCode1`, with two signals:
-  - `StatusChanged(session_id: s, status: s, transcript_path: s)`, where `status` ∈
-    `working | subagent | subagent-done | attention | done | idle | ended`. The popover
-    reads the token totals from the transcript file, once each time it opens.
-  - `UsageChanged(five_hour_pct: d, five_hour_resets_at: t, seven_day_pct: d,
-    seven_day_resets_at: t)`: the account's rate limits, for the popover.
-- **Update the scripts and the panel at the same time.** These are broadcast signals: if
-  the two use different bus names, the island stays empty and neither side reports an
-  error. Hooks that run the scripts straight from a checkout change as soon as the
-  checkout is updated, before the new panel is installed.
-- [`contrib/claude-code/emit.sh`](contrib/claude-code/emit.sh) is the hook-side emitter
-  of `StatusChanged`:
-  a `busctl --user emit` one-liner that reads the session id from
-  `$CLAUDE_CODE_SESSION_ID` (falling back to the hook's stdin JSON) and exits. It never
-  fails loudly — every error path exits 0 quietly, since a missing status update is far
-  less disruptive than a hook that errors mid-session.
-- [`contrib/claude-code/statusline.sh`](contrib/claude-code/statusline.sh) sends
-  `UsageChanged`. It runs as Claude Code's status line command, the only place that gets
-  the rate-limit numbers.
+### Set it up
 
-**Manual setup step (Jordan's, not automated by this repo):** merge the `"hooks"` and
-`"statusLine"` keys of
-[`contrib/claude-code/settings.hooks.json.example`](contrib/claude-code/settings.hooks.json.example)
-into `~/.claude/settings.json`. The hooks send these statuses:
+The Arch package installs:
+
+| What | Where |
+|---|---|
+| Scripts | `/usr/lib/hlidskjalf/claude-code/emit.sh` and `statusline.sh` |
+| Settings example | `/usr/share/doc/hlidskjalf/claude-code/settings.hooks.json.example` |
+
+1. Install `jq` (`sudo pacman -S jq`). The usage data (the rate limits in the popover)
+   needs it: without `jq` the status line script sends nothing. The statuses work without
+   it.
+2. Merge the `"hooks"` key of the settings example into `~/.claude/settings.json`. If you
+   already have hooks for one of these events, add the new entry to that event's list and
+   keep yours. If you have no settings file yet, copy the whole example to that path; it
+   also does step 3.
+3. Merge the `"statusLine"` key. The script prints nothing, so your status line is empty.
+   If you already have a status line command, do not replace it. Run both, and put your
+   own command where `YOUR_COMMAND` is:
+
+   ```json
+   "statusLine": {
+     "type": "command",
+     "command": "payload=$(cat); printf '%s' \"$payload\" | /usr/lib/hlidskjalf/claude-code/statusline.sh; printf '%s' \"$payload\" | YOUR_COMMAND"
+   }
+   ```
+
+4. Start a new Claude Code session and send a prompt. Its icon appears in the island,
+   fades in and out while Claude Code works, and turns to the attention color on a
+   permission prompt.
+
+The hooks send these statuses:
 
 | Hook | `emit.sh` argument | In the popover |
 |---|---|---|
@@ -354,41 +385,118 @@ into `~/.claude/settings.json`. The hooks send these statuses:
 | `StopFailure`, `Notification` | `attention` | needs attention |
 | `SessionEnd` | `ended` | the session goes away |
 
-The command paths assume a checkout at `~/Developer/hlidskjalf` — put your own checkout's
-path there. A checkout cloned before the rename is usually still
-`~/Developer/saola-panel`, and hooks that point there keep working. After merging, run a
-real Claude Code session in any other project and watch the island: its icon should
-appear, fade in and out during generation, and turn to the attention color on a
-permission prompt.
+### From a source checkout
+
+Use the same steps with the files in `contrib/claude-code/`. In the settings, replace
+`/usr/lib/hlidskjalf` in each command with the path of your checkout's `contrib`
+directory, for example `/path/to/hlidskjalf/contrib/claude-code/emit.sh idle`.
+
+### When the island stops updating
+
+- Hooks or a status line that point to a directory that you moved or removed (such as an
+  old `saola-panel` checkout) stop updating the island. The panel shows no error. Change
+  the paths in `~/.claude/settings.json`.
+- The scripts and the panel must both be new for an ended session to leave the bar. The
+  package installs both together, but a running panel stays old until you restart it. With
+  the systemd unit, run `systemctl --user restart midgard-panel.service`; otherwise log
+  out and in. With a checkout, update the panel and the scripts together.
+
+### What the scripts send
+
+- **Bus**: session bus · **path** `/io/nodetwo/Midgard/ClaudeCode1` · **interface**
+  `io.nodetwo.Midgard.ClaudeCode1`, with three signals:
+  - `StatusChanged(session_id: s, status: s, transcript_path: s)`, where `status` ∈
+    `working | subagent | subagent-done | attention | done | idle | ended`. The popover
+    reads the token totals from the transcript file, once each time it opens.
+  - `ProcessChanged(session_id: s, pid: u, started: t)`: the Claude Code process that runs
+    the session, and its start time from `/proc/<pid>/stat`. The panel waits for that
+    process to exit and then removes the session. The script sends it before each status,
+    or not at all when it is not sure of the process.
+  - `UsageChanged(five_hour_pct: d, five_hour_resets_at: t, seven_day_pct: d,
+    seven_day_resets_at: t)`: the account's rate limits, for the popover.
+- These are broadcast signals: if the scripts and the panel use different bus names, the
+  island stays empty and neither side reports an error. Hooks that run the scripts
+  straight from a checkout change as soon as the checkout is updated, before the new panel
+  is installed. A script without `ProcessChanged` still works, and so does a panel that
+  does not know it; killed sessions then stay on the bar, as they always did.
+- [`contrib/claude-code/emit.sh`](contrib/claude-code/emit.sh) is the hook-side emitter
+  of `StatusChanged` and `ProcessChanged`: a short script around `busctl --user emit` that
+  reads the session id from `$CLAUDE_CODE_SESSION_ID` (falling back to the hook's stdin JSON) and exits. It never
+  fails loudly — every error path exits 0 quietly, since a missing status update is far
+  less disruptive than a hook that errors mid-session.
+- [`contrib/claude-code/statusline.sh`](contrib/claude-code/statusline.sh) sends
+  `UsageChanged`. It runs as Claude Code's status line command, the only place that gets
+  the rate-limit numbers.
 
 ## Antigravity integration
 
-The [AI island](#the-ai-island) also tracks `agy` — Google's Antigravity CLI — sessions,
-after the Claude Code ones, over the same broadcast-signal pattern, on its own interface
-(`io.nodetwo.Midgard.Antigravity1`) so the two agents' sessions can never collide in one
-fold. Its listener is a full copy of the Claude Code one, not a shared core —
-[`contrib/antigravity/`](contrib/antigravity) and its own
-[README](contrib/antigravity/README.md) are the source of truth for the wire schema and
-every install detail; this section only points at the two manual steps.
+The [AI island](#the-ai-island) also tracks the sessions of `agy`, Google's Antigravity
+CLI, after the Claude Code ones. It uses its own D-Bus interface
+(`io.nodetwo.Midgard.Antigravity1`), so the sessions of the two agents never mix.
+[`contrib/antigravity/README.md`](contrib/antigravity/README.md) describes what the
+scripts send and how the hooks file is built.
 
-**Manual setup, Jordan's, not automated by this repo:**
+### Set it up
 
-1. Copy [`contrib/antigravity/hooks.json.example`](contrib/antigravity/hooks.json.example)
-   to `~/.gemini/config/hooks.json` (or a workspace's `.agents/hooks.json`) — **not**
-   `~/.gemini/antigravity-cli/settings.json`. agy hooks live in their own file, unlike
-   Claude Code's, which share `settings.json` with everything else.
-2. Chain [`contrib/antigravity/statusline.sh`](contrib/antigravity/statusline.sh) ahead
-   of Jordan's existing oh-my-posh statusline in the `statusLine` key of
-   `~/.gemini/antigravity-cli/settings.json` — see
-   [`settings.json.example`](contrib/antigravity/settings.json.example) for the exact
-   merge. This is also what feeds the popover's quota gauges and the
-   `agent_state`-driven status updates between hook events; hooks alone still get you
-   the working/done/attention statuses on their own.
+The Arch package installs:
 
-The Antigravity part of the popover additionally shows a per-session **context-window fill
-gauge** that the Claude Code part doesn't have — agy's statusline hands those numbers and
-the token counts over directly, so the panel never needs the transcript read the Claude
-Code part does.
+| What | Where |
+|---|---|
+| Scripts | `/usr/lib/hlidskjalf/antigravity/emit.sh` and `statusline.sh` |
+| Hooks example | `/usr/share/doc/hlidskjalf/antigravity/hooks.json.example` |
+| Status line example | `/usr/share/doc/hlidskjalf/antigravity/settings.json.example` |
+
+1. Install `jq` (`sudo pacman -S jq`). The usage data (quota and token counts) needs it:
+   without `jq` the status line script sends nothing. The hooks work without it.
+2. Add the hooks. agy keeps them in their own file, not in
+   `~/.gemini/antigravity-cli/settings.json`. Use `~/.gemini/config/hooks.json` for all
+   workspaces, or `.agents/hooks.json` for one workspace. If you have no hooks file, copy
+   the example:
+
+   ```bash
+   mkdir -p ~/.gemini/config
+   cp -i /usr/share/doc/hlidskjalf/antigravity/hooks.json.example ~/.gemini/config/hooks.json
+   ```
+
+   If you have one, copy the `"hlidskjalf-antigravity"` key of the example into it, next
+   to your own hooks. If you copied an earlier version of the example, first remove its
+   keys `//`, `//why-not-pretooluse-posttooluse`, `name`, `enabled` and `hooks` from the
+   top level of your file, or agy still refuses the whole file. If the file holds nothing
+   else, replace it with the new example.
+3. Add the status line. From the status line example, merge only the `statusLine` key into
+   `~/.gemini/antigravity-cli/settings.json`; leave out the other key. The example runs a
+   second script after the panel's one. If you have no status line command of your own,
+   use this instead:
+
+   ```json
+   "statusLine": {
+     "type": "command",
+     "command": "/usr/lib/hlidskjalf/antigravity/statusline.sh"
+   }
+   ```
+
+   If you have one, use the command of the example, and put your command in place of
+   `$HOME/.gemini/antigravity-cli/statusline.sh`. The panel's script prints nothing.
+
+The status line gives the popover its quota gauges, token counts and a context-window
+gauge for each session, which the Claude Code part does not have. It also updates the
+statuses between hook events.
+
+### From a source checkout
+
+Use the same steps with the files in `contrib/antigravity/`. In the hooks file and in
+`settings.json`, replace `/usr/lib/hlidskjalf` in each command with the path of your
+checkout's `contrib` directory, for example
+`/path/to/hlidskjalf/contrib/antigravity/emit.sh working`.
+
+### When the island stops updating
+
+- Hooks or a status line that point to a directory that you moved or removed (such as an
+  old `saola-panel` checkout) stop updating the island. The panel shows no error. Change
+  the paths in your hooks file and in `settings.json`.
+- The scripts and the panel must both be new for an ended session to leave the bar.
+  Restart the panel after an upgrade. With a checkout, update the panel and the scripts
+  together.
 
 ## Notifications integration
 
@@ -409,14 +517,14 @@ separate repository — this repo does not build, install, or configure it.
 
 The bar is a **shell surface** (`Chrome::Shell`) and follows the theme, including its
 light or dark mode. Every color and size comes from
-[libmidgard](https://github.com/JorDunn/libmidgard); the code hardcodes none. Three color
+[libmidgard](https://github.com/MidgardDesktop/libmidgard); the code hardcodes none. Three color
 roles, one rule: a `control.rest` fill is at rest, an `interaction.active` fill is on,
 selected or live — applied at the *element* scale on the bar (bare icon and text directly
 on the ground, not a whole pill flood). The clock is the ledger bar's only pill. Shape
 follows the theme: square in Index, rounded in Classic.
 
 The full spec is the
-[Midgard style guide](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.4.0/design/MIDGARD-STYLE-GUIDE.md).
+[Midgard style guide](https://github.com/MidgardDesktop/libmidgard/blob/libmidgard-v2.4.0/design/MIDGARD-STYLE-GUIDE.md).
 The link is pinned to the same tag as the `libmidgard` dependency: update it with every
 pin bump. CLAUDE.md holds this repo's binding rules and its overrides of the guide (iwd
 instead of NetworkManager; no notification popups or centre; no network-management UI).
@@ -452,18 +560,14 @@ bugs:
   above). So this grid entry stays a disabled placeholder, and does not add a second,
   competing control. A Wi-Fi power toggle was explicitly declined (iwd status display
   only, per CLAUDE.md).
-- **Stale Claude Code sessions never expire.** A session that dies without emitting
-  `ended` (a killed terminal, a sleep) leaves its last status in the map forever — no TTL
-  sweep exists, because a sweep needs a timer ticking regardless of whether anything
-  changed, which is exactly the poll CLAUDE.md forbids on every other path. Self-heals on
-  a panel restart.
-- **Antigravity has no session-end event at all, so this is the normal case, not an edge
-  case.** agy's five hook events don't include anything equivalent to `SessionEnd` — no
-  agy configuration can emit `ended` today — so Antigravity icons routinely linger until
-  the panel restarts, more visibly than the Claude Code quirk above. Accepted, not fixed
-  (Jordan, 2026-08-14): the fix is the same TTL sweep, and it needs the same forbidden
-  timer. See `contrib/antigravity/README.md`'s "Known limitation" section and
-  `src/modules/antigravity.rs`'s module doc comment.
+- **A session can only be cleared when the panel knows its process.** The hook scripts tell
+  it which process that is. A session stays on the bar until the panel restarts when it
+  ends without `ended` and the script sent no process: a script from before
+  `ProcessChanged`, or an agent inside a container. There is no time limit instead,
+  because a session that waits for you all day is still a session.
+- **An Antigravity conversation that you leave for another one in the same `agy` stays until
+  that `agy` exits.** None of agy's hooks says that a conversation is over, so the end of
+  its process is the only sign.
 - **The tray's `NeedsAttention` state** renders as a 2px `interaction.active` ring around
   the icon — precedent-following (the same idiom `card_urgent` uses) but genuinely
   unreviewed against any design mockup. Trivial to change if it doesn't read right live.
